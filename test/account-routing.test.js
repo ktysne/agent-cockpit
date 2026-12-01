@@ -553,6 +553,42 @@ test('保存の途中で定義が変わっても、拒否の判定に使った�
   assert.equal(routing.agents, 'codex');
 });
 
+test('無効なホームへ定義が移った直後でも、そのホームを有効に戻す操作は経路の書き込みの失敗に妨げられない', async t => {
+  const failing = failingRenameFileSystem();
+  let definitionPath;
+  let spareId;
+  const server = await configuredServer(t, {
+    prepare: async ({ homeDir, userHome, codexHome }) => {
+      const spare = path.join(userHome, '.codex-spare');
+      spareId = normalizeHomePath(spare);
+      for (const home of [codexHome, spare]) {
+        await fs.mkdir(home, { recursive: true });
+        await fs.writeFile(path.join(home, 'auth.json'), '{}');
+      }
+      definitionPath = path.join(userHome, '.claude', 'gpt-agents', 'impl-hard.md');
+      await fs.mkdir(path.dirname(definitionPath), { recursive: true });
+      await fs.writeFile(definitionPath, '---\ncodex_home: ~/.codex\ncodex_model: model\n---\n');
+      await fs.mkdir(homeDir, { recursive: true });
+      await fs.writeFile(path.join(homeDir, 'accounts.json'), JSON.stringify({ disabled: { claude: [], codex: [spareId] } }));
+      await fs.writeFile(path.join(homeDir, 'routing-choice.json'), JSON.stringify({ agents: 'codex', review: 'default' }));
+      await fs.writeFile(path.join(homeDir, 'routing.json'), JSON.stringify({ agents: 'codex', review: 'default' }));
+    },
+    serverOptions: {
+      accountRefreshIntervalMs: 60_000,
+      storageOptions: { fileSystem: failing.fileSystem, persistenceRetryDelaysMs: [15] },
+    },
+  });
+  await fs.writeFile(definitionPath, '---\ncodex_home: ~/.codex-spare\ncodex_model: model\n---\n');
+  failing.failNext('routing.json', 100);
+  const response = await postJson(server, '/api/accounts', { provider: 'codex', id: spareId, enabled: true });
+  assert.equal(response.status, 200);
+  // 有効に戻した後は段の両側を使えるので、実効値は選択値の codex のままで、経路の書き込みは要らない。
+  const accounts = JSON.parse(await fs.readFile(path.join(server.homeDir, 'accounts.json'), 'utf8'));
+  assert.deepEqual(accounts.disabled.codex, []);
+  const routing = JSON.parse(await fs.readFile(path.join(server.homeDir, 'routing.json'), 'utf8'));
+  assert.equal(routing.agents, 'codex');
+});
+
 test('両側オフの段が残っていても、その段が使わない Codex ホームはオフにできる', async t => {
   let spareId;
   const server = await configuredServer(t, {

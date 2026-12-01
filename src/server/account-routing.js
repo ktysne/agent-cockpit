@@ -323,20 +323,22 @@ class AccountRoutingState {
       error.statusCode = 400;
       throw error;
     }
-    // 定義を読み直して実効値まで反映してから判定する。保存が済むまでは読み直さず、判定と実効値で同じ定義を使う。
-    await this.refreshCurrent();
+    // 定義は判定の前に読み直し、保存が済むまで読み直さない。判定と実効値で同じ定義を使うためである。
+    // 実効値は判定の後に、受理するなら変更後の設定で、拒否するなら今の設定で反映する。
+    // 変更後の設定では要らない書き込みの失敗で、オンに戻す操作を止めないためである。
+    await this.reloadSources();
     const detected = input.provider === 'claude'
       ? id === normalizeHomePath(this.claudeHome)
       : this.codexHomes.some(home => home.id === id);
     if (!detected && !input.enabled) {
       const error = new Error('Account is not detected');
       error.statusCode = 409;
-      throw error;
+      return this.rejectAccountUpdate(error);
     }
     if (!detected && !this.disabled[input.provider].includes(id)) {
       const error = new Error('Account is not disabled');
       error.statusCode = 404;
-      throw error;
+      return this.rejectAccountUpdate(error);
     }
 
     const previous = this.disabled;
@@ -349,12 +351,17 @@ class AccountRoutingState {
       const error = new Error('Claude and route Codex accounts cannot both be disabled');
       error.statusCode = 409;
       error.reason = 'last-route';
-      throw error;
+      return this.rejectAccountUpdate(error);
     }
     try {
       await this.writer.write('accounts.json', { disabled: next });
     } catch (error) {
       await this.restoreWrite('accounts.json', { disabled: previous });
+      try {
+        await this.applyEffectiveRouting();
+      } catch (routingError) {
+        await this.recordRollbackFailure(routingError);
+      }
       throw error;
     }
     this.disabled = next;
@@ -373,12 +380,18 @@ class AccountRoutingState {
     return this.snapshot();
   }
 
+  // 拒否する前に、読み直した定義と今の設定で実効値を反映する。拒否の後に古い経路を残さないためである。
+  async rejectAccountUpdate(error) {
+    await this.applyEffectiveRouting();
+    throw error;
+  }
+
   setRoute(key, value) {
     return this.enqueue(() => this.updateRoute(key, value));
   }
 
   async updateRoute(key, value) {
-    // アカウントの操作と同じく、定義を読み直して実効値まで反映してから判定する。
+    // 定義を読み直して実効値まで反映してから判定する。段を出せるかの判定と実効値で同じ定義を使うためである。
     await this.refreshCurrent();
     if (this.routeAvailability()[key] !== true) {
       const error = new Error('Routing choices are unavailable');

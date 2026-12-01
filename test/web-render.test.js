@@ -1461,6 +1461,45 @@ test('モックは両側を無効にする操作を戻し、同じ行の切り�
   assert.equal(context.settingsSaveError.hidden, true);
 });
 
+test('モックは表示設定の保存エラーを、拒否した行の切り替えが通っても残す', () => {
+  let changeHandler;
+  const accountRoot = { addEventListener: (_name, handler) => { changeHandler = handler; } };
+  const context = pageContext(mockHtml, {
+    DATA: { accounts: [
+      { provider: 'claude', id: '/home/claude', enabled: true, detected: true, bridge: [] },
+      { provider: 'codex', id: '/home/codex', enabled: false, detected: true, isDefault: true, bridge: [] },
+    ] },
+    document: { getElementById: () => accountRoot },
+    settingsSaveError: { textContent: '', hidden: true },
+    settingsDialog: { open: true },
+    accountErrorId: null,
+    ui: {},
+    save: () => false,
+    render() {},
+    renderAccounts() {},
+    renderRouting() {},
+    renderDisplaySettings() {},
+    renderSectionOrder() {},
+  });
+  const listener = mockHtml.match(/document\.getElementById\('settings-accounts'\)\.addEventListener\('change', event => \{[\s\S]*?^\}\);/m)?.[0];
+  assert.ok(listener);
+  vm.runInContext([
+    functionSource(mockHtml, 'mockRouteConflicts'),
+    functionSource(mockHtml, 'mockAccountWouldDisableLastRoute'),
+    functionSource(mockHtml, 'saveDisplayPreferences'),
+    listener,
+  ].join('\n'), context);
+  changeHandler({ target: { dataset: { account: '/home/claude' }, checked: false } });
+  changeHandler({ target: { dataset: { account: '/home/codex' }, checked: true } });
+  assert.equal(context.saveDisplayPreferences({}), false);
+  assert.equal(context.settingsSaveError.textContent, '表示の設定を保存できませんでした');
+
+  changeHandler({ target: { dataset: { account: '/home/claude' }, checked: false } });
+  assert.equal(context.DATA.accounts[0].enabled, false);
+  assert.equal(context.settingsSaveError.textContent, '表示の設定を保存できませんでした');
+  assert.equal(context.settingsSaveError.hidden, false);
+});
+
 test('クロスレビューの行は往復数と head の状態を表示する', () => {
   const html = readWebPage();
   const helpers = sourceBetween(html, 'function element(tag, className, text)', 'function durationLabel');

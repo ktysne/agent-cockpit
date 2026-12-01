@@ -1404,6 +1404,7 @@ function mockAccountWouldDisableLastRoute(account, enabled) {
 }
 
 // 拒否の文言を出した行。同じ行の切り替えが通ったときだけ文言を消し、ほかの行の成功では残す。
+// 欄をほかのエラーで上書きしたら控えを外す。アカウントの成功で、ほかのエラーを消さないためである。
 let accountErrorId = null;
 document.getElementById('settings-accounts').addEventListener('change', event => {
   const account = DATA.accounts.find(a => a.id === event.target.dataset.account);
@@ -1436,6 +1437,7 @@ function saveDisplayPreferences(previous) {
   if (settingsDialog.open) {
     settingsSaveError.textContent = '表示の設定を保存できませんでした';
     settingsSaveError.hidden = false;
+    accountErrorId = null;
   }
   render();
   return false;
