@@ -155,6 +155,38 @@ test('実効経路はアカウントの再有効化で選択値へ戻る', async
     { agents: 'codex', review: 'claude' });
 });
 
+test('再起動をまたいでも、保存した選択値を再有効化で復元する', async t => {
+  const server = await configuredServer(t, {
+    prepare: async ({ homeDir, codexHome }) => {
+      await fs.mkdir(codexHome, { recursive: true });
+      await fs.writeFile(path.join(codexHome, 'auth.json'), '{}');
+      await fs.mkdir(homeDir, { recursive: true });
+      await fs.writeFile(path.join(homeDir, 'routing.json'), JSON.stringify({ agents: 'claude', review: 'claude' }));
+      await fs.writeFile(path.join(homeDir, 'routing-choice.json'), JSON.stringify({ agents: 'codex', review: 'default' }));
+      await fs.writeFile(path.join(homeDir, 'accounts.json'), JSON.stringify({
+        disabled: { claude: [], codex: [normalizeHomePath(codexHome)] },
+      }));
+    },
+  });
+  assert.deepEqual((await getState(server)).routing, { agents: 'claude', review: 'claude' });
+
+  const enabled = await postJson(server, '/api/accounts', {
+    provider: 'codex', id: normalizeHomePath(server.codexHome), enabled: true,
+  });
+  assert.equal(enabled.status, 200);
+  assert.deepEqual(jsonBody(enabled).routing, { agents: 'codex', review: 'default' });
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(server.homeDir, 'routing.json'), 'utf8')),
+    { agents: 'codex', review: 'default' });
+});
+
+test('実効値を書けなくても、状態の配信は続ける', async t => {
+  const failing = { refresh: async () => { throw Object.assign(new Error('write failed'), { code: 'EACCES' }); },
+    snapshot: () => [], routeAvailability: () => ({ agents: true, review: true }) };
+  const server = await configuredServer(t, { serverOptions: { accountRouting: failing } });
+  const state = await getState(server);
+  assert.deepEqual(state.accounts, []);
+});
+
 test('複数アカウントの同時切り替えを両方保存する', async t => {
   const server = await configuredServer(t, {
     prepare: async ({ userHome, codexHome }) => {

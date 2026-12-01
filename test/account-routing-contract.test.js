@@ -20,11 +20,10 @@ for (const name of fs.readdirSync(fixtures).filter(name => name.endsWith('.json'
     await fsp.writeFile(definitionPath, fixture.definition);
 
     const result = await readBridgeDefinition('impl-standard', { claudeHome, userHome, fileSystem: fsp });
-    assert.deepEqual({ status: result.status, reason: result.reason, codex_home: result.codexHome }, fixture.expected);
+    const { home_relative: homeRelative, ...expected } = fixture.expected;
+    assert.deepEqual({ status: result.status, reason: result.reason, codex_home: result.codexHome }, expected);
     assert.equal(result.status === 'disabled', fixture.expected.status === 'disabled');
     assert.equal(['invalid', 'unreadable'].includes(result.status), ['invalid', 'unreadable'].includes(fixture.expected.status));
-    if (fixture.expected.codex_home?.startsWith('~/')) {
-      assert.equal(result.homeId, normalizeHomePath(path.join(userHome, fixture.expected.codex_home.slice(2))));
-    }
+    assert.equal(result.homeId, homeRelative === null ? null : normalizeHomePath(path.join(userHome, homeRelative)));
   });
 }

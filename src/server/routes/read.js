@@ -112,7 +112,10 @@ function createReadRoutes(ctx) {
       }
     }
     integrations = { codexAgent, crossReview };
-    await accountRouting.refresh();
+    // 実効値の書き込みに失敗しても、状態の配信は止めない。次の確認で計算し直す。
+    await accountRouting.refresh().catch((error) => {
+      void ctx.diagnostics?.record('warn', 'server', 'accounts.refresh.failed', { code: error?.code || 'unknown' });
+    });
     return integrations;
   }, INTEGRATION_CHECK_INTERVAL_MS);
 

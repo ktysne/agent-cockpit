@@ -91,6 +91,17 @@ function definitionStatus(values) {
   return { status: 'ok', reason: null, codexHome };
 }
 
+// 展開の規則は bridge のラッパーと同じにする(contracts/gpt-agent-definitions/README.md)。
+// 絶対パスにならない値は、どのホームとも対応づけない。
+function bridgeHomeId(codexHome, userHome) {
+  const home = userHome.replace(/\\/g, '/');
+  let value = codexHome.replace(/\\/g, '/');
+  if (value === '~') value = home;
+  else if (value.startsWith('~/')) value = `${home}/${value.slice(2)}`;
+  value = value.split('$USERPROFILE').join(home).split('%USERPROFILE%').join(home);
+  return normalizeAbsoluteId(value);
+}
+
 async function readBridgeDefinition(agentType, options) {
   let unreadable = null;
   for (const filePath of codexAgentDefinitionPaths(agentType, options.claudeHome, options.userHome)) {
@@ -110,17 +121,12 @@ async function readBridgeDefinition(agentType, options) {
       continue;
     }
     const outcome = definitionStatus(result.values);
-    const expandedHome = outcome.codexHome
-      ? outcome.codexHome.startsWith('~/')
-        ? path.join(options.userHome, outcome.codexHome.slice(2))
-        : outcome.codexHome
-      : null;
     return {
       agentType,
       status: outcome.status,
       reason: outcome.reason,
       codexHome: outcome.codexHome,
-      homeId: expandedHome ? normalizeHomePath(path.resolve(expandedHome)) : null,
+      homeId: outcome.codexHome ? bridgeHomeId(outcome.codexHome, options.userHome) : null,
     };
   }
   return unreadable;
