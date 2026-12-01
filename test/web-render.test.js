@@ -1301,7 +1301,7 @@ test('経路の段は連携に応じて表示し、無効なサブエージェ�
 });
 
 test('アカウント一覧は検出状態と bridge の用途を表示する', () => {
-  const root = { innerHTML: '' };
+  const root = { innerHTML: '', dataset: {}, querySelectorAll: () => [] };
   const context = pageContext(pageHtml, {
     ROUTE_USE: { agents: 'サブエージェント', review: 'レビュー' },
     document: { getElementById: () => root },
@@ -1319,6 +1319,139 @@ test('アカウント一覧は検出状態と bridge の用途を表示する', 
   assert.match(root.innerHTML, /bridge: レビュー/);
   assert.match(root.innerHTML, /class="stopped">bridge: サブエージェント\(定義で無効\)<\/span>/);
   assert.match(root.innerHTML, /~\/\.codex-old ・ 見つかりません/);
+});
+
+test('アカウントの再描画は同じ入力を保ち、変更後もフォーカスと保存中の無効状態を保つ', () => {
+  const document = { activeElement: null };
+  let inputs = [];
+  let assignments = 0;
+  const root = {
+    dataset: {},
+    querySelectorAll: () => inputs,
+    set innerHTML(value) {
+      assignments += 1;
+      this.html = value;
+      inputs = [...value.matchAll(/<input type="checkbox"([^>]*)>/g)].map(([, attributes]) => {
+        const provider = attributes.match(/data-provider="([^"]+)"/)?.[1];
+        const account = attributes.match(/data-account="([^"]+)"/)?.[1];
+        return {
+          dataset: { provider, account },
+          matches: () => true,
+          focus() { document.activeElement = this; },
+          disabled: false,
+        };
+      });
+    },
+  };
+  document.getElementById = () => root;
+  const accountInFlight = new Set(['codex:/home/agent']);
+  const context = pageContext(pageHtml, {
+    ROUTE_USE: { agents: 'サブエージェント', review: 'レビュー' },
+    document,
+    accountInFlight,
+    esc: value => String(value),
+  });
+  vm.runInContext(`${functionSource(pageHtml, 'accountDetail')}\n${functionSource(pageHtml, 'renderAccounts')}`, context);
+  const accounts = [{ provider: 'codex', id: '/home/agent', label: '.codex-agent', path: '~/.codex-agent',
+    enabled: true, detected: true, bridge: [] }];
+  context.renderAccounts(accounts);
+  const original = inputs[0];
+  assert.equal(original.disabled, true);
+  context.renderAccounts(accounts);
+  assert.equal(inputs[0], original);
+  assert.equal(assignments, 1);
+  original.focus();
+  accounts[0].label = '.codex-agent-updated';
+  context.renderAccounts(accounts);
+  assert.notEqual(inputs[0], original);
+  assert.equal(document.activeElement, inputs[0]);
+  assert.equal(inputs[0].disabled, true);
+});
+
+test('画面は last-route の拒否文を表示し、チェックを戻して保存後に入力を有効化する', async () => {
+  const input = { dataset: { provider: 'codex', account: '/home/agent' }, checked: false, disabled: false,
+    matches: () => true };
+  const errors = [];
+  const accountInFlight = new Set();
+  const context = pageContext(pageHtml, {
+    lastState: { accounts: [{ provider: 'codex', id: '/home/agent', enabled: true }] },
+    accountInFlight,
+    postUiAction: async () => ({ ok: false, status: 409, json: async () => ({ error: 'last-route' }) }),
+    showWriteError: message => errors.push(message),
+    renderAccounts: () => { input.disabled = accountInFlight.has('codex:/home/agent'); },
+  });
+  vm.runInContext(functionSource(pageHtml, 'updateAccount'), context);
+  await context.updateAccount({ target: input });
+  assert.equal(input.checked, true);
+  assert.equal(input.disabled, false);
+  assert.deepEqual(errors, ['Claude と、同じ経路で使う Codex のアカウントの両方はオフにできません。']);
+});
+
+test('モックのアカウント再描画は同じ行のフォーカスを戻す', () => {
+  const document = { activeElement: null };
+  let inputs = [];
+  const root = {
+    set innerHTML(value) {
+      this.html = value;
+      inputs = [...value.matchAll(/<input type="checkbox"([^>]*)>/g)].map(([, attributes]) => ({
+        dataset: { account: attributes.match(/data-account="([^"]+)"/)?.[1] },
+        matches: () => true,
+        focus() { document.activeElement = this; },
+      }));
+    },
+    querySelectorAll: () => inputs,
+  };
+  document.getElementById = () => root;
+  const context = pageContext(mockHtml, {
+    DATA: { accounts: [{ provider: 'codex', id: '/home/agent', label: '.codex', path: '~/.codex', isDefault: true,
+      enabled: true, detected: true, bridge: [] }] },
+    document,
+    esc: value => String(value),
+  });
+  vm.runInContext(`${functionSource(mockHtml, 'accountDetail')}\n${functionSource(mockHtml, 'renderAccounts')}`, context);
+  context.renderAccounts();
+  const original = inputs[0];
+  original.focus();
+  context.DATA.accounts[0].label = '.codex-updated';
+  context.renderAccounts();
+  assert.notEqual(inputs[0], original);
+  assert.equal(document.activeElement, inputs[0]);
+});
+
+test('モックは一覧に無い既定 Codex ホームも経路で使える扱いにする', () => {
+  const context = pageContext(mockHtml, { DATA: { accounts: [{ provider: 'claude', enabled: true }] } });
+  vm.runInContext(functionSource(mockHtml, 'routeSides'), context);
+  const sides = context.routeSides('review');
+  assert.equal(sides.claude, true);
+  assert.equal(sides.codex, true);
+});
+
+test('モックは両側を無効にする操作を戻し、次の成功時にエラーを消す', () => {
+  let changeHandler;
+  const accountRoot = { addEventListener: (_name, handler) => { changeHandler = handler; } };
+  const context = pageContext(mockHtml, {
+    DATA: { accounts: [
+      { provider: 'claude', id: '/home/claude', enabled: true, bridge: [] },
+      { provider: 'codex', id: '/home/codex', enabled: false, isDefault: true, bridge: [] },
+    ] },
+    document: { getElementById: () => accountRoot },
+    settingsSaveError: { textContent: '', hidden: true },
+    renderAccounts() {},
+    renderRouting() {},
+  });
+  const listener = mockHtml.match(/document\.getElementById\('settings-accounts'\)\.addEventListener\('change', event => \{[\s\S]*?^\}\);/m)?.[0];
+  assert.ok(listener);
+  vm.runInContext(`${functionSource(mockHtml, 'mockAccountWouldDisableLastRoute')}\n${listener}`, context);
+  const claudeInput = { dataset: { account: '/home/claude' }, checked: false };
+  changeHandler({ target: claudeInput });
+  assert.equal(claudeInput.checked, true);
+  assert.equal(context.settingsSaveError.textContent, 'Claude と、同じ経路で使う Codex のアカウントの両方はオフにできません。');
+  assert.equal(context.settingsSaveError.hidden, false);
+
+  context.DATA.accounts[1].enabled = true;
+  changeHandler({ target: { dataset: { account: '/home/codex' }, checked: false } });
+  assert.equal(context.settingsSaveError.textContent, '');
+  assert.equal(context.settingsSaveError.hidden, true);
 });
 
 test('クロスレビューの行は往復数と head の状態を表示する', () => {

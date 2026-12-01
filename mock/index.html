@@ -1367,6 +1367,9 @@ function accountDetail(a) {
   return parts.join(' ・ ');
 }
 function renderAccounts() {
+  const root = document.getElementById('settings-accounts');
+  const active = document.activeElement;
+  const focusedAccount = active?.matches?.('input[data-account]') ? active.dataset.account : null;
   const group = (provider, title) => {
     const rows = DATA.accounts.filter(a => a.provider === provider);
     if (!rows.length) return '';
@@ -1376,11 +1379,34 @@ function renderAccounts() {
       <span class="account-detail">${accountDetail(a)}</span>
     </label>`).join('');
   };
-  document.getElementById('settings-accounts').innerHTML = group('claude', 'Claude') + group('codex', 'Codex');
+  root.innerHTML = group('claude', 'Claude') + group('codex', 'Codex');
+  if (focusedAccount) [...root.querySelectorAll('input[data-account]')]
+    .find(input => input.dataset.account === focusedAccount)?.focus();
 }
+
+function mockAccountWouldDisableLastRoute(account, enabled) {
+  if (enabled) return false;
+  const enabledAfterChange = candidate => candidate === account ? enabled : candidate.enabled;
+  if (DATA.accounts.some(candidate => candidate.provider === 'claude' && enabledAfterChange(candidate))) return false;
+  return ['agents', 'review'].some(route => {
+    const used = DATA.accounts.filter(candidate => candidate.provider === 'codex'
+      && candidate.bridge.some(item => item.route === route));
+    const homes = used.length ? used : DATA.accounts.filter(candidate => candidate.provider === 'codex' && candidate.isDefault);
+    return homes.some(home => !enabledAfterChange(home));
+  });
+}
+
 document.getElementById('settings-accounts').addEventListener('change', event => {
   const account = DATA.accounts.find(a => a.id === event.target.dataset.account);
   if (!account) return;
+  if (mockAccountWouldDisableLastRoute(account, event.target.checked)) {
+    event.target.checked = account.enabled;
+    settingsSaveError.textContent = 'Claude と、同じ経路で使う Codex のアカウントの両方はオフにできません。';
+    settingsSaveError.hidden = false;
+    return;
+  }
+  settingsSaveError.textContent = '';
+  settingsSaveError.hidden = true;
   account.enabled = event.target.checked;
   // 見つからないホームは、オンに戻した時点で一覧から外す。オフにした記録だけが残っていた行のため。
   if (account.enabled && !account.detected) DATA.accounts.splice(DATA.accounts.indexOf(account), 1);
@@ -2390,7 +2416,7 @@ function routeSides(k) {
   const homes = used.length ? used : codex.filter(a => a.isDefault);
   return {
     claude: DATA.accounts.some(a => a.provider === 'claude' && a.enabled),
-    codex: homes.length > 0 && homes.every(a => a.enabled)
+    codex: homes.every(a => a.enabled)
       && !(used.length && used.every(a => a.bridge.find(b => b.route === k).state === 'stopped')),
   };
 }

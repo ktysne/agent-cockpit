@@ -1394,16 +1394,31 @@ function accountDetail(account) {
 }
 
 function renderAccounts(accounts = []) {
-  const group = (provider, title) => {
-    const rows = accounts.filter(account => account.provider === provider);
-    if (!rows.length) return '';
-    return `<h4>${title}</h4>` + rows.map(account => `<label class="settings-account">
-      <span class="account-name">${esc(account.label)}</span>
-      <input type="checkbox" data-provider="${esc(account.provider)}" data-account="${esc(account.id)}" ${account.enabled ? 'checked' : ''} aria-label="${esc(account.label)} を使う">
-      <span class="account-detail">${accountDetail(account)}</span>
-    </label>`).join('');
-  };
-  document.getElementById('settings-accounts').innerHTML = group('claude', 'Claude') + group('codex', 'Codex');
+  const root = document.getElementById('settings-accounts');
+  const signature = JSON.stringify(accounts);
+  if (root.dataset.accounts !== signature) {
+    const active = document.activeElement;
+    const focusedKey = active?.matches?.('input[data-provider][data-account]')
+      ? `${active.dataset.provider}:${active.dataset.account}` : null;
+    const group = (provider, title) => {
+      const rows = accounts.filter(account => account.provider === provider);
+      if (!rows.length) return '';
+      return `<h4>${title}</h4>` + rows.map(account => `<label class="settings-account">
+        <span class="account-name">${esc(account.label)}</span>
+        <input type="checkbox" data-provider="${esc(account.provider)}" data-account="${esc(account.id)}" ${account.enabled ? 'checked' : ''} aria-label="${esc(account.label)} を使う">
+        <span class="account-detail">${accountDetail(account)}</span>
+      </label>`).join('');
+    };
+    root.innerHTML = group('claude', 'Claude') + group('codex', 'Codex');
+    root.dataset.accounts = signature;
+    if (focusedKey) {
+      [...root.querySelectorAll('input[data-provider][data-account]')]
+        .find(input => `${input.dataset.provider}:${input.dataset.account}` === focusedKey)?.focus();
+    }
+  }
+  for (const input of root.querySelectorAll('input[data-provider][data-account]')) {
+    input.disabled = accountInFlight.has(`${input.dataset.provider}:${input.dataset.account}`);
+  }
 }
 
 async function updateAccount(event) {
@@ -1421,18 +1436,24 @@ async function updateAccount(event) {
       id: account.id,
       enabled: input.checked,
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) {
+      const failure = await response.json().catch(() => ({}));
+      if (response.status === 409 && failure.error === 'last-route') throw new Error('last-route');
+      throw new Error(`HTTP ${response.status}`);
+    }
     const updated = await response.json();
     lastState.accounts = updated.accounts;
     lastState.routing = updated.routing;
     lastState.routingAvailability = updated.routingAvailability;
     render(lastState);
-  } catch {
+  } catch (error) {
     input.checked = previous;
-    showWriteError('アカウントの設定を保存できませんでした。');
+    showWriteError(error.message === 'last-route'
+      ? 'Claude と、同じ経路で使う Codex のアカウントの両方はオフにできません。'
+      : 'アカウントの設定を保存できませんでした。');
   } finally {
     accountInFlight.delete(key);
-    input.disabled = false;
+    renderAccounts(lastState?.accounts);
   }
 }
 

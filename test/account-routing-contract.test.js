@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { normalizeHomePath } = require('../src/server/identity');
-const { readBridgeDefinition } = require('../src/server/account-routing');
+const { bridgeHomeId, readBridgeDefinition } = require('../src/server/account-routing');
 const { temporaryDirectory } = require('./support/temp');
 
 const fixtures = path.join(__dirname, '../contracts/gpt-agent-definitions');
@@ -27,3 +27,7 @@ for (const name of fs.readdirSync(fixtures).filter(name => name.endsWith('.json'
     assert.equal(result.homeId, homeRelative === null ? null : normalizeHomePath(path.join(userHome, homeRelative)));
   });
 }
+
+test('Git Bash のドライブ表記を Windows の絶対パスとして正規化する', () => {
+  assert.equal(bridgeHomeId('/e/homes/.codex-x', 'C:\\Users\\u', 'win32'), 'e:/homes/.codex-x');
+});

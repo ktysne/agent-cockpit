@@ -995,12 +995,15 @@ MCP が渡す `ppid` と `CLAUDE_CODE_SESSION_ID` のうち、常駐サーバー
 書き込みは `POST /api/routing` と `POST /api/accounts` で受け付け、画面用秘密値と `validRequiredUiOrigin` を照合する。
 ファイルは `AtomicJsonWriter` が一時ファイルから rename して保存する。
 
-アカウントを切り替えたとき、経路を選んだとき、既存の連携確認周期で bridge 定義の変化を確認したときに実効値を計算し直す。
+アカウントを切り替えたとき、経路を選んだとき、常駐サーバーが 60 秒ごとに定義を再読込したときに実効値を計算し直す。
 実効値が変わったときだけ `routing.json` を書き換える。
 Codex の使用ホームを無効にした段は Claude、Claude を無効にした段は Codex を実効値にする。
-bridge 定義が Codex を止めているだけでは実効値を変えない。
-各段の 3 択は、既存の連携が検出され、Claude と Codex の両方を使える場合に限って表示する。
-表示できない段への `POST /api/routing` は `409` で拒否し、選択値を変えない。
+Claude のホームと段が使う Codex ホームの両方を無効にする更新は `409` で拒否し、保存しない。
+保存済みの設定や定義変更で両方が無効な段があれば、実効値は Claude にする。
+bridge 定義で Codex を停止した段は、Claude のホームが無効でもラッパーが Codex を起動しないため Claude 側で処理する。
+段の 3 択は、連携ツールが検出され、アカウント条件を満たし、段の bridge 定義がすべて Codex を停止していない場合に表示する。
+`POST /api/routing` は、アカウント条件を満たさない段、または段の bridge 定義がすべて Codex を停止している場合に `409` で拒否する。
+連携ツールが未検出でも、アカウント条件と bridge 定義の条件を満たせば選択値を保存する。
 
 `GET /api/state` は実効経路、各段の 3 択表示可否、アカウント一覧を返す。
 `event.js` は Claude セッションの `SubagentStart` のうち、bridge の窓口種別と `codex-review` だけを扱う。
@@ -1026,6 +1029,8 @@ Codex または Claude が選ばれていれば、値に対応する文脈を `a
 同期フックは `routing.json` の読み取りエラーを数回再試行し、合計 200ms 未満で打ち切る。それでも読めなければ `SubagentStart` に応答せず、`route-agents/` に経路記録を作らない。
 `review` の値は ai-cross-review がレビューを回す直前に `node tools/cross-review.js route` で読む。
 `codex-review` は開始時の値を記録し、`default` では agent-cockpit から文脈を差し込まない。
+クロスレビューのアカウント判定は `codex-review` 定義が使うホームだけを見る。
+ai-cross-review の `--fix` は `codex-subagent` 定義を使い、`--no-codex-agent` は定義を経ない直接起動のため、この判定に含めない。
 
 サブエージェントの経路は claude-codex-bridge の `codex-agent.sh` があるときだけ意味を持つ。`GET /api/state` は Claude のホーム(`CLAUDE_CONFIG_DIR`、無ければ `~/.claude`)か `~/.claude` のどちらかに `tools/codex-agent.sh` があるかを `integrations.codexAgent` で返し、画面は無ければサブエージェントの段と経路の札を出さない。`route.js` も同じ場所を確かめ、無ければ `SubagentStart` で何も差し込まない。`~/.claude` も見るのは、bridge が `CLAUDE_CONFIG_DIR` を見ずに `~/.claude/tools/` へ置く作りだからである。
 クロスレビューの経路は ai-cross-review を使うリポジトリでだけ意味を持つ。`GET /api/state` は、稼働中のセッション(セッションファイルの `cwd`)と PR を登録したセッション(登録の記録の `cwd`)から worktree の根を探し、そのどれかに `tools/cross-review.js` があるかを `integrations.crossReview` で返す。セッションファイルが読めない環境でも、PR の登録があれば判定できる。判定は、各 `cwd` から親へ上って見つかる worktree の根に `tools/cross-review.js` があるかで行う。画面は偽ならクロスレビューの段を出さず、2 つの連携がどちらも無ければ経路の欄を出さない。

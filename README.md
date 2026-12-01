@@ -50,8 +50,8 @@ AI は最初に、claude-codex-bridge と ai-cross-review が導入済みかを�
 |---|---|
 | agent-cockpit だけ | `http://127.0.0.1:47821/health` が `"app":"agent-cockpit"` を返す。新しく開いたセッションがダッシュボードに出る。`claude mcp list` で `agent-cockpit` がつながっている。セッションに計画を登録させると、タスクが画面に出る。 |
 | + GitHub CLI | `gh auth status` が、環境変数のトークンに頼らずに通る。セッションが作った PR が、CI の状態と一緒に画面に出る。 |
-| + claude-codex-bridge | 画面の「経路の設定」にサブエージェントの段が出る。経路を選んでから起動したサブエージェントの行に、動いている間は経路の札が付く。 |
-| + ai-cross-review | ai-cross-review を入れたリポジトリでセッションを開くと、「経路の設定」にクロスレビューの段が出る。画面で選んだ値を `node tools/cross-review.js route` が返す。PR のカードにクロスレビューの段が出る。 |
+| + claude-codex-bridge | Claude と、その段が使う Codex のアカウントが両方オンで、段の定義が GPT 側をすべて停止していないとき、「経路の設定」にサブエージェントの段が出る。経路を選んでから起動したサブエージェントの行に、動いている間は経路の札が付く。 |
+| + ai-cross-review | ai-cross-review を入れたリポジトリで、Claude と `codex-review` 定義が使う Codex アカウントが両方オンで、その定義が GPT 側を停止していないとき、「経路の設定」にクロスレビューの段が出る。画面で選んだ値を `node tools/cross-review.js route` が返す。PR のカードにクロスレビューの段が出る。 |
 | + Codex | `/hooks` でフックを信頼した後に開いた Codex のセッションが、青紫の色帯付きで画面に出る。`codex mcp list` で `agent-cockpit` が `enabled` になっている。Codex のセッションに計画を登録させると、タスクが画面に出る。 |
 
 ## 開発者向けドキュメント

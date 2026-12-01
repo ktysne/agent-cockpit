@@ -33,7 +33,14 @@ async function observeCheckouts({ root, userHome, homes, bridgeInstalled, cwd = 
     }
   }
   const codexHomes = discoverCodexHomes({ userHome, codexHome: homes.codex }).map(home => home.homeDir);
-  const reviewInstalled = (await Promise.all([...new Set([homes.claude, ...codexHomes, path.join(userHome, '.agents')])]
+  const reviewHomes = [...new Set([
+    homes.claude,
+    homes.codex,
+    path.join(userHome, '.agents'),
+    path.join(userHome, '.codex-subagent'),
+    ...codexHomes,
+  ])];
+  const reviewInstalled = (await Promise.all(reviewHomes
     .map(home => fs.stat(path.join(home, 'skills/cross-review/SKILL.md')).then(() => true, () => false)))).some(Boolean);
   return ['agent-cockpit', 'claude-codex-bridge', 'ai-cross-review'].flatMap(tool => {
     const checkout = found.get(tool) || null;

@@ -5,6 +5,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { main } = require('../src/client/apply');
+const { observeCheckouts } = require('../src/client/checkouts');
 
 const { temporaryDirectory } = require('./support/temp');
 
@@ -207,4 +208,16 @@ test('認証情報の無い .codex* ディレクトリの cross-review は導入
   await write(path.join(f.options.userHome, '.codex-empty/skills/cross-review/SKILL.md'), 'review');
   const result = await run(f, ['--check']);
   assert.equal(result.report.checkouts.some(item => item.tool === 'ai-cross-review'), false);
+});
+
+test('認証情報が無くても既定 Codex と codex-subagent のスキル写しから導入を検出する', async t => {
+  const { directory } = temporaryDirectory(t, 'codex-review-copy-fixture-');
+  const root = path.join(directory, 'cockpit');
+  const userHome = path.join(directory, 'home');
+  await fs.mkdir(root, { recursive: true });
+  await write(path.join(userHome, '.codex/skills/cross-review/SKILL.md'), 'review');
+  await write(path.join(userHome, '.codex-subagent/skills/cross-review/SKILL.md'), 'review');
+  const checkouts = await observeCheckouts({ root, userHome, cwd: root, bridgeInstalled: false,
+    homes: { claude: path.join(userHome, '.claude'), codex: path.join(userHome, '.codex') } });
+  assert.ok(checkouts.some(item => item.tool === 'ai-cross-review'));
 });

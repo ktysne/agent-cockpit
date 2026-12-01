@@ -54,7 +54,10 @@ function createSettingsRoutes(ctx) {
       });
     } catch (error) {
       if (error.statusCode) {
-        jsonResponse(response, error.statusCode, { error: error.statusCode === 409 ? 'account-not-detected' : 'invalid-account-update' });
+        const code = error.statusCode === 409
+          ? error.reason === 'last-route' ? 'last-route' : 'account-not-detected'
+          : 'invalid-account-update';
+        jsonResponse(response, error.statusCode, { error: code });
         return;
       }
       request?.setDiagnosticError?.(error);

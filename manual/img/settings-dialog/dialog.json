@@ -2,15 +2,15 @@
   "name": "dialog",
   "target": null,
   "width": 1700,
-  "height": 2960,
+  "height": 3280,
   "parts": [
     {
       "key": "settings.theme",
       "bounds": {
         "x": 474,
-        "y": 0,
+        "y": 278,
         "width": 752,
-        "height": 54
+        "height": 72
       },
       "visible": true
     },
@@ -18,7 +18,7 @@
       "key": "settings.since-seen",
       "bounds": {
         "x": 474,
-        "y": 54,
+        "y": 350,
         "width": 752,
         "height": 72
       },
@@ -28,7 +28,7 @@
       "key": "settings.mergeable",
       "bounds": {
         "x": 474,
-        "y": 154,
+        "y": 450,
         "width": 752,
         "height": 530
       },
@@ -38,7 +38,7 @@
       "key": "settings.hide-finished",
       "bounds": {
         "x": 474,
-        "y": 685,
+        "y": 980,
         "width": 752,
         "height": 45
       },
@@ -48,7 +48,7 @@
       "key": "settings.long-wait",
       "bounds": {
         "x": 474,
-        "y": 729,
+        "y": 1025,
         "width": 752,
         "height": 72
       },
@@ -58,7 +58,7 @@
       "key": "settings.idle",
       "bounds": {
         "x": 474,
-        "y": 801,
+        "y": 1097,
         "width": 752,
         "height": 72
       },
@@ -68,7 +68,7 @@
       "key": "settings.away-wait",
       "bounds": {
         "x": 474,
-        "y": 873,
+        "y": 1169,
         "width": 752,
         "height": 72
       },
@@ -78,7 +78,7 @@
       "key": "settings.gh-concurrency",
       "bounds": {
         "x": 474,
-        "y": 945,
+        "y": 1241,
         "width": 752,
         "height": 72
       },
@@ -88,7 +88,7 @@
       "key": "settings.terminal",
       "bounds": {
         "x": 474,
-        "y": 1017,
+        "y": 1313,
         "width": 752,
         "height": 72
       },
@@ -98,7 +98,7 @@
       "key": "settings.pull-default-branch",
       "bounds": {
         "x": 474,
-        "y": 1089,
+        "y": 1385,
         "width": 752,
         "height": 90
       },
@@ -108,7 +108,7 @@
       "key": "settings.import-app-tasks",
       "bounds": {
         "x": 474,
-        "y": 1179,
+        "y": 1474,
         "width": 752,
         "height": 48
       },
@@ -118,7 +118,7 @@
       "key": "settings.accounts",
       "bounds": {
         "x": 474,
-        "y": 2102,
+        "y": 2398,
         "width": 752,
         "height": 655
       },
@@ -128,7 +128,7 @@
       "key": "settings.order",
       "bounds": {
         "x": 474,
-        "y": 1255,
+        "y": 1550,
         "width": 752,
         "height": 564
       },
@@ -138,7 +138,7 @@
       "key": "settings.manual",
       "bounds": {
         "x": 448,
-        "y": 2816,
+        "y": 3111,
         "width": 90,
         "height": 72
       },
@@ -148,7 +148,7 @@
       "key": "settings.close",
       "bounds": {
         "x": 1131,
-        "y": 2816,
+        "y": 3111,
         "width": 121,
         "height": 72
       },

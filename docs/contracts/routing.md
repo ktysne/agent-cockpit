@@ -15,11 +15,18 @@
 `routing.json` と `routing-choice.json` の値が違うとき、`routing.json` はアカウント設定を反映した実効値です。
 フックと ai-cross-review は引き続き `routing.json` だけを読みます。
 
-アカウントの切り替え、経路の選択、連携確認周期で見つけた bridge 定義の変化に応じて実効値を計算し直します。
+アカウントの切り替え、経路の選択、常駐サーバーの定期確認で見つけた bridge 定義の変化に応じて実効値を計算し直します。
 実効値が変わったときだけ `routing.json` を書き換えます。
 Codex の使用ホームを無効にした段は Claude、Claude を無効にした段は Codex を実効値にします。
-bridge 定義が Codex を止めているだけでは、実効値を変えません。
-3 択を表示できない段への `POST /api/routing` は `409` で拒否し、選択値を変えません。
+Claude のホームと、同じ段が使う Codex ホームは両方を無効にできません。
+保存済みの設定や定義の変更で両方が無効な段が残った場合は、実効値を Claude にします。
+bridge 定義で Codex を停止した段は、Claude のホームを無効にしていてもラッパーが Codex を起動しないため Claude 側で処理します。
+この停止状態はアカウントの有効・無効判定には使いません。
+`POST /api/routing` は、アカウント条件を満たさない段、または段の bridge 定義がすべて Codex を停止している場合に `409` で拒否し、選択値を変えません。
+連携ツールの未導入だけでは拒否せず、アカウント条件と bridge 定義の条件を満たせば選択値を保存します。
+
+クロスレビューのアカウント判定には `codex-review` 定義の `codex_home` だけを使います。
+ai-cross-review の修正付き実行(`--fix`)は `codex-subagent` 定義を使い、`--no-codex-agent` による直接起動は定義を経ないため、この判定に含めません。
 
 `AtomicJsonWriter` は `JSON.stringify(value, null, 2)` の結果に LF を 1 つ加え、UTF-8、BOM なしで書きます。
 キーの順は `agents`、`review`、インデントは 2 空白で、最後の `}` の後にも LF が付きます。

@@ -1,7 +1,7 @@
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const path = require('node:path');
-const { codexAgentDefinitionPaths, codexHomeFromOptions, discoverCodexHomes, normalizeHomePath } = require('./identity');
+const { codexHomeFromOptions, discoverCodexHomes, normalizeHomePath } = require('./identity');
 const { readAgentDefinitionResult } = require('./session-files');
 const { isValidRouting, DEFAULT_ROUTING } = require('./routing');
 const { AGENTS_ROUTE_AGENT_TYPES, REVIEW_ROUTE_AGENT_TYPES } = require('../shared/route-agent-types');
@@ -93,43 +93,42 @@ function definitionStatus(values) {
 
 // 展開の規則は bridge のラッパーと同じにする(contracts/gpt-agent-definitions/README.md)。
 // 絶対パスにならない値は、どのホームとも対応づけない。
-function bridgeHomeId(codexHome, userHome) {
+function bridgeHomeId(codexHome, userHome, platform = process.platform) {
   const home = userHome.replace(/\\/g, '/');
   let value = codexHome.replace(/\\/g, '/');
   if (value === '~') value = home;
   else if (value.startsWith('~/')) value = `${home}/${value.slice(2)}`;
   value = value.split('$USERPROFILE').join(home).split('%USERPROFILE%').join(home);
+  if (platform === 'win32') value = value.replace(/^\/([A-Za-z])\//, '$1:/');
   return normalizeAbsoluteId(value);
 }
 
 async function readBridgeDefinition(agentType, options) {
-  let unreadable = null;
-  for (const filePath of codexAgentDefinitionPaths(agentType, options.claudeHome, options.userHome)) {
-    const result = await readAgentDefinitionResult(filePath, options.fileSystem, {
-      fields: BRIDGE_FIELDS,
-      firstWins: true,
-      lineStartOnly: true,
-      stripComments: true,
-    });
-    if (result.status === 'missing') continue;
-    if (result.status === 'unreadable') {
-      unreadable ||= { agentType, status: 'unreadable', reason: 'unreadable', codexHome: null, homeId: null };
-      continue;
-    }
-    if (result.status === 'invalid') {
-      unreadable ||= { agentType, status: 'unreadable', reason: 'front-matter-unreadable-user', codexHome: null, homeId: null };
-      continue;
-    }
-    const outcome = definitionStatus(result.values);
+  const filePath = path.join(options.userHome, '.claude', 'gpt-agents', `${agentType}.md`);
+  const result = await readAgentDefinitionResult(filePath, options.fileSystem, {
+    fields: BRIDGE_FIELDS,
+    firstWins: true,
+    lineStartOnly: true,
+    stripComments: true,
+  });
+  if (result.status === 'missing') return null;
+  if (result.status === 'unreadable' || result.status === 'invalid') {
     return {
       agentType,
-      status: outcome.status,
-      reason: outcome.reason,
-      codexHome: outcome.codexHome,
-      homeId: outcome.codexHome ? bridgeHomeId(outcome.codexHome, options.userHome) : null,
+      status: 'unreadable',
+      reason: result.status === 'invalid' ? 'front-matter-unreadable-user' : 'unreadable',
+      codexHome: null,
+      homeId: null,
     };
   }
-  return unreadable;
+  const outcome = definitionStatus(result.values);
+  return {
+    agentType,
+    status: outcome.status,
+    reason: outcome.reason,
+    codexHome: outcome.codexHome,
+    homeId: outcome.codexHome ? bridgeHomeId(outcome.codexHome, options.userHome) : null,
+  };
 }
 
 class AccountRoutingState {
@@ -142,6 +141,7 @@ class AccountRoutingState {
     this.fileSystem = options.fileSystem || fs;
     this.discoveryFileSystem = options.discoveryFileSystem || fsSync;
     this.writer = options.writer;
+    this.record = options.record || null;
     this.routing = options.routing;
     this.readRetryOptions = options.readRetryOptions;
     this.disabled = emptyDisabled();
@@ -206,6 +206,7 @@ class AccountRoutingState {
 
   effectiveRouting() {
     const values = {};
+    // ホストのセッションは Claude で、Codex を起動できない段の受け皿も Claude 側である。
     for (const route of ROUTE_NAMES) {
       const codexHomeDisabled = this.routeHomeIds(route).some(id => this.disabled.codex.includes(id));
       const claudeDisabled = this.disabled.claude.includes(normalizeHomePath(this.claudeHome));
@@ -328,14 +329,31 @@ class AccountRoutingState {
     const next = { claude: [...previous.claude], codex: [...previous.codex] };
     if (input.enabled) next[input.provider] = next[input.provider].filter(value => value !== id);
     else if (!next[input.provider].includes(id)) next[input.provider].push(id);
-    await this.writer.write('accounts.json', { disabled: next });
+    const claudeDisabled = next.claude.includes(normalizeHomePath(this.claudeHome));
+    const routeCodexDisabled = ROUTE_NAMES.some(route => this.routeHomeIds(route).some(homeId => next.codex.includes(homeId)));
+    if (!input.enabled && claudeDisabled && routeCodexDisabled) {
+      const error = new Error('Claude and route Codex accounts cannot both be disabled');
+      error.statusCode = 409;
+      error.reason = 'last-route';
+      throw error;
+    }
+    try {
+      await this.writer.write('accounts.json', { disabled: next });
+    } catch (error) {
+      await this.restoreWrite('accounts.json', { disabled: previous });
+      throw error;
+    }
     this.disabled = next;
     try {
       await this.refreshCurrent();
     } catch (error) {
       this.disabled = previous;
-      await this.writer.write('accounts.json', { disabled: previous }).catch(() => {});
-      await this.applyEffectiveRouting().catch(() => {});
+      await this.restoreWrite('accounts.json', { disabled: previous });
+      try {
+        await this.applyEffectiveRouting();
+      } catch (rollbackError) {
+        await this.recordRollbackFailure(rollbackError);
+      }
       throw error;
     }
     return this.snapshot();
@@ -353,22 +371,48 @@ class AccountRoutingState {
     }
     const previous = { ...this.choice };
     const next = { ...previous, [key]: value };
-    if (next[key] !== previous[key]) await this.writer.write('routing-choice.json', next);
+    if (next[key] !== previous[key]) {
+      try {
+        await this.writer.write('routing-choice.json', next);
+      } catch (error) {
+        await this.restoreWrite('routing-choice.json', previous);
+        throw error;
+      }
+    }
     this.choice = next;
     try {
       await this.applyEffectiveRouting();
     } catch (error) {
       this.choice = previous;
-      await this.writer.write('routing-choice.json', previous).catch(() => {});
-      await this.applyEffectiveRouting().catch(() => {});
+      await this.restoreWrite('routing-choice.json', previous);
+      try {
+        await this.applyEffectiveRouting();
+      } catch (rollbackError) {
+        await this.recordRollbackFailure(rollbackError);
+      }
       throw error;
     }
     return this.routing.snapshot();
+  }
+
+  async restoreWrite(fileName, value) {
+    try {
+      await this.writer.write(fileName, value);
+    } catch (error) {
+      await this.recordRollbackFailure(error);
+    }
+  }
+
+  async recordRollbackFailure(error) {
+    try {
+      await this.record?.(error?.code || 'unknown');
+    } catch {}
   }
 }
 
 module.exports = {
   AccountRoutingState,
+  bridgeHomeId,
   definitionStatus,
   emptyDisabled,
   normalizeAbsoluteId,

@@ -11,7 +11,9 @@ async function configuredServer(t, options = {}) {
   const temporary = temporaryDirectory(t, 'agent-cockpit-account-routing-', { deferCleanup: true });
   const userHome = path.join(temporary.directory, 'user');
   const homeDir = path.join(temporary.directory, 'cockpit');
-  const claudeHome = path.join(userHome, '.claude');
+  const claudeHome = typeof options.claudeHome === 'function'
+    ? options.claudeHome({ directory: temporary.directory, userHome })
+    : options.claudeHome || path.join(userHome, '.claude');
   const codexHome = typeof options.codexHome === 'function'
     ? options.codexHome({ directory: temporary.directory, userHome })
     : options.codexHome || path.join(userHome, '.codex');
@@ -52,6 +54,28 @@ async function getState(server) {
   return jsonBody(response);
 }
 
+function failingRenameFileSystem() {
+  const failures = new Map();
+  const fileSystem = new Proxy(fs, {
+    get(target, property) {
+      if (property === 'rename') return async (source, destination) => {
+        const fileName = path.basename(destination);
+        const remaining = failures.get(fileName) || 0;
+        if (remaining > 0) {
+          failures.set(fileName, remaining - 1);
+          const error = new Error('injected write failure');
+          error.code = 'EIO';
+          throw error;
+        }
+        return target.rename(source, destination);
+      };
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return { fileSystem, failNext: (fileName, count = 1) => failures.set(fileName, count) };
+}
+
 test('アカウント一覧は認証ファイルのある .codex* と既定ホームだけを順序付きで返す', async t => {
   const server = await configuredServer(t, {
     codexHome: ({ directory }) => path.join(directory, 'selected-codex-home'),
@@ -76,7 +100,7 @@ test('アカウント一覧は認証ファイルのある .codex* と既定ホ�
   assert.equal(accounts.some(account => account.path === '~/.codex-empty'), false);
 });
 
-test('壊れたアカウント設定は既定値になり、未検出の無効アカウントは有効化で消える', async t => {
+test('未検出の無効アカウントは有効化で一覧と保存内容から消える', async t => {
   let staleId;
   const server = await configuredServer(t, {
     prepare: async ({ homeDir, userHome, codexHome }) => {
@@ -89,7 +113,7 @@ test('壊れたアカウント設定は既定値になり、未検出の無効�
       }));
     },
   });
-  let accounts = (await getState(server)).accounts;
+  const accounts = (await getState(server)).accounts;
   const missing = accounts.find(account => account.id === staleId);
   assert.deepEqual([missing.detected, missing.enabled, missing.path], [false, false, '~/.codex-old']);
 
@@ -98,10 +122,19 @@ test('壊れたアカウント設定は既定値になり、未検出の無効�
   assert.equal(jsonBody(enabled).accounts.some(account => account.id === staleId), false);
   const saved = JSON.parse(await fs.readFile(path.join(server.homeDir, 'accounts.json'), 'utf8'));
   assert.deepEqual(saved, { disabled: { claude: [], codex: [] } });
+});
 
-  await fs.writeFile(path.join(server.homeDir, 'accounts.json'), '{broken');
-  accounts = (await getState(server)).accounts;
-  assert.equal(accounts.find(account => account.provider === 'codex' && account.isDefault).enabled, true);
+test('起動時に壊れたアカウント設定は無効化の記録が無い状態で読む', async t => {
+  const server = await configuredServer(t, {
+    prepare: async ({ homeDir, codexHome }) => {
+      await fs.mkdir(homeDir, { recursive: true });
+      await fs.writeFile(path.join(homeDir, 'accounts.json'), '{broken');
+      await fs.mkdir(codexHome, { recursive: true });
+      await fs.writeFile(path.join(codexHome, 'auth.json'), '{}');
+    },
+  });
+  const accounts = (await getState(server)).accounts;
+  assert.ok(accounts.every(account => account.enabled));
 });
 
 test('アカウント書き込みは秘密値と Origin を照合し、未検出ホームを無効化しない', async t => {
@@ -119,6 +152,7 @@ test('アカウント書き込みは秘密値と Origin を照合し、未検出
     provider: 'codex', id: normalizeHomePath(path.join(server.userHome, '.codex-missing')), enabled: false,
   });
   assert.equal(missing.status, 409);
+  assert.deepEqual(jsonBody(missing), { error: 'account-not-detected' });
   assert.equal(await fs.readFile(path.join(server.homeDir, 'accounts.json')).then(() => true, () => false), false);
 });
 
@@ -153,6 +187,163 @@ test('実効経路はアカウントの再有効化で選択値へ戻る', async
   assert.deepEqual(jsonBody(enabled).routing, { agents: 'codex', review: 'claude' });
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(server.homeDir, 'routing.json'), 'utf8')),
     { agents: 'codex', review: 'claude' });
+});
+
+test('Claude と段が使う Codex ホームの両方を無効にできず、既存の無効化は保つ', async t => {
+  const server = await configuredServer(t, {
+    prepare: async ({ homeDir, codexHome }) => {
+      await fs.mkdir(codexHome, { recursive: true });
+      await fs.writeFile(path.join(codexHome, 'auth.json'), '{}');
+      await fs.mkdir(homeDir, { recursive: true });
+      await fs.writeFile(path.join(homeDir, 'accounts.json'), JSON.stringify({ disabled: { claude: [], codex: [] } }));
+    },
+  });
+  const codexId = normalizeHomePath(server.codexHome);
+  assert.equal((await postJson(server, '/api/accounts', { provider: 'codex', id: codexId, enabled: false })).status, 200);
+  const before = JSON.parse(await fs.readFile(path.join(server.homeDir, 'accounts.json'), 'utf8'));
+  const response = await postJson(server, '/api/accounts', {
+    provider: 'claude', id: normalizeHomePath(server.claudeHome), enabled: false,
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(jsonBody(response), { error: 'last-route' });
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(server.homeDir, 'accounts.json'), 'utf8')), before);
+});
+
+test('起動時に Claude と Codex の両方が無効な段は Claude を実効値にする', async t => {
+  const server = await configuredServer(t, {
+    prepare: async ({ homeDir, claudeHome, codexHome }) => {
+      await fs.mkdir(homeDir, { recursive: true });
+      await fs.writeFile(path.join(homeDir, 'routing.json'), JSON.stringify({ agents: 'codex', review: 'default' }));
+      await fs.writeFile(path.join(homeDir, 'routing-choice.json'), JSON.stringify({ agents: 'codex', review: 'default' }));
+      await fs.writeFile(path.join(homeDir, 'accounts.json'), JSON.stringify({
+        disabled: { claude: [normalizeHomePath(claudeHome)], codex: [normalizeHomePath(codexHome)] },
+      }));
+    },
+  });
+  const routing = JSON.parse(await fs.readFile(path.join(server.homeDir, 'routing.json'), 'utf8'));
+  assert.equal(routing.agents, 'claude');
+});
+
+test('段の判定とアカウント補足は bridge が読む ~/.claude の定義を使う', async t => {
+  const server = await configuredServer(t, {
+    claudeHome: ({ directory }) => path.join(directory, 'custom-claude'),
+    prepare: async ({ homeDir, userHome, claudeHome, codexHome }) => {
+      const bridgeHome = path.join(userHome, '.codex-subagent');
+      await fs.mkdir(codexHome, { recursive: true });
+      await fs.writeFile(path.join(codexHome, 'auth.json'), '{}');
+      await fs.mkdir(bridgeHome, { recursive: true });
+      await fs.writeFile(path.join(bridgeHome, 'auth.json'), '{}');
+      await fs.mkdir(path.join(userHome, '.claude', 'gpt-agents'), { recursive: true });
+      await fs.writeFile(path.join(userHome, '.claude', 'gpt-agents', 'impl-hard.md'),
+        '---\ncodex_home: ~/.codex-subagent\ncodex_model: model\n---\n');
+      await fs.mkdir(path.join(claudeHome, 'gpt-agents'), { recursive: true });
+      await fs.writeFile(path.join(claudeHome, 'gpt-agents', 'impl-hard.md'),
+        '---\ncodex_home: ~/.codex\ncodex_model: model\n---\n');
+      await fs.mkdir(homeDir, { recursive: true });
+      await fs.writeFile(path.join(homeDir, 'accounts.json'), JSON.stringify({
+        disabled: { claude: [], codex: [normalizeHomePath(bridgeHome)] },
+      }));
+    },
+    serverOptions: { accountRefreshIntervalMs: 60_000 },
+  });
+  const state = await getState(server);
+  assert.equal(state.routingAvailability.agents, false);
+  assert.deepEqual(state.accounts.find(account => account.path === '~/.codex-subagent').bridge,
+    [{ route: 'agents', state: 'enabled' }]);
+  assert.deepEqual(state.accounts.find(account => account.path === '~/.codex').bridge, []);
+});
+
+test('GET /api/state を呼ばなくても定義の変更を実効経路へ反映する', async t => {
+  let definitionPath;
+  const server = await configuredServer(t, {
+    prepare: async ({ homeDir, userHome, codexHome }) => {
+      const agentHome = path.join(userHome, '.codex-subagent');
+      await fs.mkdir(codexHome, { recursive: true });
+      await fs.writeFile(path.join(codexHome, 'auth.json'), '{}');
+      await fs.mkdir(agentHome, { recursive: true });
+      await fs.writeFile(path.join(agentHome, 'auth.json'), '{}');
+      definitionPath = path.join(userHome, '.claude', 'gpt-agents', 'impl-hard.md');
+      await fs.mkdir(path.dirname(definitionPath), { recursive: true });
+      await fs.writeFile(definitionPath, '---\ncodex_home: ~/.codex\ncodex_model: model\n---\n');
+      await fs.mkdir(homeDir, { recursive: true });
+      await fs.writeFile(path.join(homeDir, 'routing.json'), JSON.stringify({ agents: 'codex', review: 'default' }));
+      await fs.writeFile(path.join(homeDir, 'routing-choice.json'), JSON.stringify({ agents: 'codex', review: 'default' }));
+      await fs.writeFile(path.join(homeDir, 'accounts.json'), JSON.stringify({
+        disabled: { claude: [], codex: [normalizeHomePath(agentHome)] },
+      }));
+    },
+    serverOptions: { accountRefreshIntervalMs: 30 },
+  });
+  await fs.writeFile(definitionPath, '---\ncodex_home: ~/.codex-subagent\ncodex_model: model\n---\n');
+  const deadline = Date.now() + 2_000;
+  let routing;
+  while (Date.now() < deadline) {
+    routing = JSON.parse(await fs.readFile(path.join(server.homeDir, 'routing.json'), 'utf8'));
+    if (routing.agents === 'claude') break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.equal(routing.agents, 'claude');
+});
+
+test('アカウント保存の失敗後に自動再試行しても操作前の内容を保つ', async t => {
+  const failing = failingRenameFileSystem();
+  const server = await configuredServer(t, {
+    prepare: async ({ homeDir, codexHome }) => {
+      await fs.mkdir(homeDir, { recursive: true });
+      await fs.writeFile(path.join(homeDir, 'accounts.json'), JSON.stringify({ disabled: { claude: [], codex: [] } }));
+      await fs.mkdir(codexHome, { recursive: true });
+      await fs.writeFile(path.join(codexHome, 'auth.json'), '{}');
+    },
+    serverOptions: { storageOptions: { fileSystem: failing.fileSystem, persistenceRetryDelaysMs: [15] } },
+  });
+  const before = JSON.parse(await fs.readFile(path.join(server.homeDir, 'accounts.json'), 'utf8'));
+  failing.failNext('accounts.json');
+  const response = await postJson(server, '/api/accounts', {
+    provider: 'codex', id: normalizeHomePath(server.codexHome), enabled: false,
+  });
+  assert.equal(response.status, 500);
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(server.homeDir, 'accounts.json'), 'utf8')), before);
+});
+
+test('経路選択の保存失敗後に自動再試行しても操作前の内容を保つ', async t => {
+  const failing = failingRenameFileSystem();
+  const server = await configuredServer(t, {
+    prepare: async ({ homeDir, codexHome }) => {
+      await fs.mkdir(homeDir, { recursive: true });
+      await fs.writeFile(path.join(homeDir, 'routing-choice.json'), JSON.stringify({ agents: 'default', review: 'default' }));
+      await fs.mkdir(codexHome, { recursive: true });
+      await fs.writeFile(path.join(codexHome, 'auth.json'), '{}');
+    },
+    serverOptions: { storageOptions: { fileSystem: failing.fileSystem, persistenceRetryDelaysMs: [15] } },
+  });
+  const before = JSON.parse(await fs.readFile(path.join(server.homeDir, 'routing-choice.json'), 'utf8'));
+  failing.failNext('routing-choice.json');
+  const response = await postJson(server, '/api/routing', { key: 'agents', value: 'claude' });
+  assert.equal(response.status, 500);
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(server.homeDir, 'routing-choice.json'), 'utf8')), before);
+});
+
+test('アカウントの巻き戻し失敗を診断ログに残す', async t => {
+  const failing = failingRenameFileSystem();
+  const server = await configuredServer(t, {
+    prepare: async ({ codexHome }) => {
+      await fs.mkdir(codexHome, { recursive: true });
+      await fs.writeFile(path.join(codexHome, 'auth.json'), '{}');
+    },
+    serverOptions: { storageOptions: { fileSystem: failing.fileSystem, persistenceRetryDelaysMs: [15] } },
+  });
+  failing.failNext('accounts.json', 2);
+  const response = await postJson(server, '/api/accounts', {
+    provider: 'codex', id: normalizeHomePath(server.codexHome), enabled: false,
+  });
+  assert.equal(response.status, 500);
+  await server.runtime.diagnostics.flush();
+  const logResponse = await request(server.info.port, {
+    path: `/api/diagnostics?run=${encodeURIComponent(server.runtime.diagnostics.run)}`,
+  });
+  assert.ok(jsonBody(logResponse).entries.some(entry => entry.msg === 'accounts.rollback.failed' && entry.data.code === 'EIO'));
 });
 
 test('再起動をまたいでも、保存した選択値を再有効化で復元する', async t => {

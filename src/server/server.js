@@ -41,6 +41,7 @@ const { version } = require('../../package.json');
 const MAX_BODY_BYTES = 64 * 1024;
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const SESSION_SCAN_INTERVAL_MS = 10_000;
+const ACCOUNT_REFRESH_INTERVAL_MS = 60_000;
 const INTERRUPT_TAIL_WAIT_MS = 2 * 60_000;
 
 async function defaultCodexAgentScriptExists(scriptPath) {
@@ -481,6 +482,7 @@ async function startServer(options = {}) {
   let away;
   let routing;
   let accountRouting;
+  let diagnostics = null;
   try {
     state = options.state || await DashboardState.load(homeDir, {
       writer: storageWriter,
@@ -503,6 +505,7 @@ async function startServer(options = {}) {
       codexHome,
       environment: options.environment,
       writer: storageWriter,
+      record: code => diagnostics?.record('warn', 'server', 'accounts.rollback.failed', { code }),
       routing,
       fileSystem: options.storageOptions?.fileSystem || fs,
       discoveryFileSystem: options.accountOptions?.discoveryFileSystem,
@@ -514,7 +517,7 @@ async function startServer(options = {}) {
     }
     throw error;
   }
-  const diagnostics = new Diagnostics({ ...options.diagnosticsOptions, homeDir, userHome: options.userHome,
+  diagnostics = new Diagnostics({ ...options.diagnosticsOptions, homeDir, userHome: options.userHome,
     getLevel: () => state.getDisplayPreferences?.()?.diagnosticsLevel || 'info' });
   state.diagnostics = diagnostics;
   const doctorChecker = options.doctorCheck ? new DoctorChecker({ ...options.doctorCheck, homeDir }) : null;
@@ -884,6 +887,12 @@ async function startServer(options = {}) {
   notificationTimer.unref();
   const sessionScanTimer = setInterval(() => { refreshSessionFiles().catch(() => {}); }, SESSION_SCAN_INTERVAL_MS);
   sessionScanTimer.unref();
+  const accountRefreshTimer = setInterval(() => {
+    accountRouting.refresh().catch((error) => {
+      void diagnostics.record('warn', 'server', 'accounts.refresh.failed', { code: error?.code || 'unknown' });
+    });
+  }, options.accountRefreshIntervalMs ?? ACCOUNT_REFRESH_INTERVAL_MS);
+  accountRefreshTimer.unref();
 
   const idleTimer = setInterval(async () => {
     if (Date.now() - lastRequestAt < IDLE_TIMEOUT_MS) return;
@@ -902,6 +911,7 @@ async function startServer(options = {}) {
       perf.close();
       clearInterval(idleTimer);
       clearInterval(sessionScanTimer);
+      clearInterval(accountRefreshTimer);
       clearInterval(notificationTimer);
       await sessionScanPromise?.catch(() => {});
       for (const timer of notificationTimers.values()) clearTimeout(timer);

@@ -15,13 +15,15 @@
 1. `\` を `/` に置き換える。
 2. 値が `~` ならユーザーホーム、`~/` で始まるならユーザーホームの下のパスにする。
 3. `$USERPROFILE` と `%USERPROFILE%` をユーザーホームに置き換える。
+4. Windows では、`/<ドライブ文字>/` で始まる値(Git Bash の表記)を `<ドライブ文字>:/` で始まる値に置き換える。
 
 展開した結果が絶対パスでない値は、どの認証ホームとも対応づけない。
+4 の表記は、展開後の位置がテストの置き場に依存するので、検証データには含めない。連携ツールは自分のテストで確かめる。
 
 ## 取り込み
 
 連携ツールはこのリポジトリの revision を固定して検証データを取り込み、自分の定義読み取り結果を全ケースで照合する。
 定義の読み方を変えるときは、連携ツールの読み取りを変える前に検証データを更新する。
 
-取り込み元: [claude-codex-bridge](https://github.com/ktysne/claude-codex-bridge) の `contracts/gpt-agent-definitions/`(コミット 6032517705034305ea7f401a2e84dd0a3a794f1c)。
+取り込み元: [claude-codex-bridge](https://github.com/ktysne/claude-codex-bridge) の `contracts/gpt-agent-definitions/`(コミット 8163be2720505a99caf8c2914743a44e0420a519)。
 この写しは直接書き換えず、取り込み元を直してから写し直す。
