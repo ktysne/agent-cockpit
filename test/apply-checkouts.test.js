@@ -210,14 +210,15 @@ test('認証情報の無い .codex* ディレクトリの cross-review は導入
   assert.equal(result.report.checkouts.some(item => item.tool === 'ai-cross-review'), false);
 });
 
-test('認証情報が無くても既定 Codex と codex-subagent のスキル写しから導入を検出する', async t => {
-  const { directory } = temporaryDirectory(t, 'codex-review-copy-fixture-');
-  const root = path.join(directory, 'cockpit');
-  const userHome = path.join(directory, 'home');
-  await fs.mkdir(root, { recursive: true });
-  await write(path.join(userHome, '.codex/skills/cross-review/SKILL.md'), 'review');
-  await write(path.join(userHome, '.codex-subagent/skills/cross-review/SKILL.md'), 'review');
-  const checkouts = await observeCheckouts({ root, userHome, cwd: root, bridgeInstalled: false,
-    homes: { claude: path.join(userHome, '.claude'), codex: path.join(userHome, '.codex') } });
-  assert.ok(checkouts.some(item => item.tool === 'ai-cross-review'));
-});
+for (const home of ['.codex', '.codex-subagent']) {
+  test(`認証情報が無くても ${home} のスキルの写しから導入を検出する`, async t => {
+    const { directory } = temporaryDirectory(t, 'codex-review-copy-fixture-');
+    const root = path.join(directory, 'cockpit');
+    const userHome = path.join(directory, 'home');
+    await fs.mkdir(root, { recursive: true });
+    await write(path.join(userHome, home, 'skills/cross-review/SKILL.md'), 'review');
+    const checkouts = await observeCheckouts({ root, userHome, cwd: root, bridgeInstalled: false,
+      homes: { claude: path.join(userHome, '.claude'), codex: path.join(userHome, '.codex') } });
+    assert.ok(checkouts.some(item => item.tool === 'ai-cross-review'));
+  });
+}

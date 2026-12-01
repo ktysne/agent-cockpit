@@ -583,7 +583,7 @@ h3.sub .count { font-weight: normal; }
   </section>
   <section aria-labelledby="settings-accounts-title">
     <h3 id="settings-accounts-title">アカウント</h3>
-    <p class="settings-accounts-lead" id="settings-accounts-lead">オフにしたアカウントは、次に起動するサブエージェントとクロスレビューから使いません。Claude と Codex の片方だけが残った経路は、残った側で動かし、「経路の設定」に出しません。</p>
+    <p class="settings-accounts-lead" id="settings-accounts-lead">オフにしたアカウントは、次に起動するサブエージェントとクロスレビューの経路に選びません。Claude と Codex の片方だけが残った経路は、残った側で動かし、「経路の設定」に出しません。Codex を起動できないときは、Claude をオフにしていても Claude 側で動きます。</p>
     <div class="settings-accounts" id="settings-accounts" aria-describedby="settings-accounts-lead"></div>
   </section>
   <div class="settings-save-error" id="settings-save-error" role="alert" hidden></div>
@@ -1421,6 +1421,30 @@ function renderAccounts(accounts = []) {
   }
 }
 
+let accountWriteError = '';
+function showAccountWriteError(message) {
+  accountWriteError = message;
+  showWriteError(message);
+}
+
+// アカウントの保存が通ったら、アカウントの操作で出したエラーを消す。やり直しが通ったことを画面で分かるようにするためである。
+function clearAccountWriteError() {
+  if (!accountWriteError || writeErrorMessage !== accountWriteError) return;
+  accountWriteError = '';
+  writeErrorUntil = 0;
+  settingsSaveError.textContent = '';
+  settingsSaveError.hidden = true;
+  updateConnectionNote();
+}
+
+// 保存中に disabled にした入力はフォーカスを失う。利用者が別の要素へ移っていなければ、保存の後に同じ行へ戻す。
+function restoreAccountFocus(key) {
+  const active = document.activeElement;
+  if (active && active !== document.body && active !== settingsDialog) return;
+  [...document.getElementById('settings-accounts').querySelectorAll('input[data-provider][data-account]')]
+    .find(input => `${input.dataset.provider}:${input.dataset.account}` === key)?.focus();
+}
+
 async function updateAccount(event) {
   const input = event.target;
   if (!input.matches('input[data-provider][data-account]') || !lastState) return;
@@ -1428,6 +1452,7 @@ async function updateAccount(event) {
   const account = lastState.accounts?.find(item => `${item.provider}:${item.id}` === key);
   if (!account || accountInFlight.has(key)) return;
   const previous = account.enabled;
+  const hadFocus = document.activeElement === input;
   accountInFlight.add(key);
   input.disabled = true;
   try {
@@ -1446,14 +1471,16 @@ async function updateAccount(event) {
     lastState.routing = updated.routing;
     lastState.routingAvailability = updated.routingAvailability;
     render(lastState);
+    clearAccountWriteError();
   } catch (error) {
     input.checked = previous;
-    showWriteError(error.message === 'last-route'
+    showAccountWriteError(error.message === 'last-route'
       ? 'Claude と、同じ経路で使う Codex のアカウントの両方はオフにできません。'
       : 'アカウントの設定を保存できませんでした。');
   } finally {
     accountInFlight.delete(key);
     renderAccounts(lastState?.accounts);
+    if (hadFocus) restoreAccountFocus(key);
   }
 }
 

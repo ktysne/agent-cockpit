@@ -232,7 +232,7 @@ class AccountRoutingState {
     return this.enqueue(() => this.refreshCurrent());
   }
 
-  async refreshCurrent() {
+  async reloadSources() {
     this.codexHomes = discoverCodexHomes({
       userHome: this.userHome,
       codexHome: this.codexHome,
@@ -240,8 +240,20 @@ class AccountRoutingState {
       fileSystem: this.discoveryFileSystem,
     });
     this.definitions = await this.readDefinitions();
+  }
+
+  async refreshCurrent() {
+    await this.reloadSources();
     await this.applyEffectiveRouting();
     return this.snapshot();
+  }
+
+  // Claude と段の Codex ホームの両方がオフになっている、段とホームの組を返す。
+  routeConflicts(disabled) {
+    if (!disabled.claude.includes(normalizeHomePath(this.claudeHome))) return [];
+    return ROUTE_NAMES.flatMap(route => this.routeHomeIds(route)
+      .filter(homeId => disabled.codex.includes(homeId))
+      .map(homeId => `${route}:${homeId}`));
   }
 
   snapshot() {
@@ -311,6 +323,8 @@ class AccountRoutingState {
       error.statusCode = 400;
       throw error;
     }
+    // 定期の再読込より前に定義が変わっていても、拒否の判定と実効値の計算で同じ定義を使う。
+    await this.reloadSources();
     const detected = input.provider === 'claude'
       ? id === normalizeHomePath(this.claudeHome)
       : this.codexHomes.some(home => home.id === id);
@@ -329,9 +343,9 @@ class AccountRoutingState {
     const next = { claude: [...previous.claude], codex: [...previous.codex] };
     if (input.enabled) next[input.provider] = next[input.provider].filter(value => value !== id);
     else if (!next[input.provider].includes(id)) next[input.provider].push(id);
-    const claudeDisabled = next.claude.includes(normalizeHomePath(this.claudeHome));
-    const routeCodexDisabled = ROUTE_NAMES.some(route => this.routeHomeIds(route).some(homeId => next.codex.includes(homeId)));
-    if (!input.enabled && claudeDisabled && routeCodexDisabled) {
+    // 拒否するのは、この操作で両方オフの組が増えるときだけにする。既に残っている組は、無関係な操作を妨げない。
+    const conflictsBefore = this.routeConflicts(previous);
+    if (!input.enabled && this.routeConflicts(next).some(conflict => !conflictsBefore.includes(conflict))) {
       const error = new Error('Claude and route Codex accounts cannot both be disabled');
       error.statusCode = 409;
       error.reason = 'last-route';

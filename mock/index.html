@@ -607,7 +607,7 @@ textarea { width: 100%; min-height: 56px; resize: vertical; padding: 8px 10px; b
   </section>
   <section aria-labelledby="settings-accounts-title">
     <h3 id="settings-accounts-title">アカウント</h3>
-    <p class="settings-accounts-lead" id="settings-accounts-lead">オフにしたアカウントは、次に起動するサブエージェントとクロスレビューから使いません。Claude と Codex の片方だけが残った経路は、残った側で動かし、「経路の設定」に出しません。</p>
+    <p class="settings-accounts-lead" id="settings-accounts-lead">オフにしたアカウントは、次に起動するサブエージェントとクロスレビューの経路に選びません。Claude と Codex の片方だけが残った経路は、残った側で動かし、「経路の設定」に出しません。Codex を起動できないときは、Claude をオフにしていても Claude 側で動きます。</p>
     <div class="settings-accounts" id="settings-accounts" aria-describedby="settings-accounts-lead"></div>
   </section>
   <div class="settings-save-error" id="settings-save-error" role="alert" hidden></div>
@@ -1384,16 +1384,23 @@ function renderAccounts() {
     .find(input => input.dataset.account === focusedAccount)?.focus();
 }
 
-function mockAccountWouldDisableLastRoute(account, enabled) {
-  if (enabled) return false;
-  const enabledAfterChange = candidate => candidate === account ? enabled : candidate.enabled;
-  if (DATA.accounts.some(candidate => candidate.provider === 'claude' && enabledAfterChange(candidate))) return false;
-  return ['agents', 'review'].some(route => {
+// Claude と段の Codex ホームの両方がオフになっている、段とホームの組を返す。
+function mockRouteConflicts(isEnabled) {
+  if (DATA.accounts.some(candidate => candidate.provider === 'claude' && isEnabled(candidate))) return [];
+  return ['agents', 'review'].flatMap(route => {
     const used = DATA.accounts.filter(candidate => candidate.provider === 'codex'
       && candidate.bridge.some(item => item.route === route));
     const homes = used.length ? used : DATA.accounts.filter(candidate => candidate.provider === 'codex' && candidate.isDefault);
-    return homes.some(home => !enabledAfterChange(home));
+    return homes.filter(home => !isEnabled(home)).map(home => `${route}:${home.id}`);
   });
+}
+
+// 拒否するのは、この操作で両方オフの組が増えるときだけ。既に残っている組は、無関係な操作を妨げない。
+function mockAccountWouldDisableLastRoute(account, enabled) {
+  if (enabled) return false;
+  const before = mockRouteConflicts(candidate => candidate.enabled);
+  return mockRouteConflicts(candidate => candidate === account ? enabled : candidate.enabled)
+    .some(conflict => !before.includes(conflict));
 }
 
 document.getElementById('settings-accounts').addEventListener('change', event => {

@@ -482,3 +482,52 @@ test('不明な定義と未検出の定義ホームは利用可能とし、す�
   assert.deepEqual(stoppedState.accounts.find(account => account.path === '~/.codex').bridge,
     [{ route: 'agents', state: 'stopped' }]);
 });
+
+test('定義を変えた直後のアカウント操作も、読み直した定義で両側オフを拒否する', async t => {
+  let definitionPath;
+  const server = await configuredServer(t, {
+    prepare: async ({ homeDir, userHome, codexHome }) => {
+      const spare = path.join(userHome, '.codex-spare');
+      for (const home of [codexHome, spare]) {
+        await fs.mkdir(home, { recursive: true });
+        await fs.writeFile(path.join(home, 'auth.json'), '{}');
+      }
+      definitionPath = path.join(userHome, '.claude', 'gpt-agents', 'impl-hard.md');
+      await fs.mkdir(path.dirname(definitionPath), { recursive: true });
+      await fs.writeFile(definitionPath, '---\ncodex_home: ~/.codex\ncodex_model: model\n---\n');
+      await fs.mkdir(homeDir, { recursive: true });
+      await fs.writeFile(path.join(homeDir, 'accounts.json'), JSON.stringify({
+        disabled: { claude: [], codex: [normalizeHomePath(spare)] },
+      }));
+    },
+    serverOptions: { accountRefreshIntervalMs: 60_000 },
+  });
+  await fs.writeFile(definitionPath, '---\ncodex_home: ~/.codex-spare\ncodex_model: model\n---\n');
+  const response = await postJson(server, '/api/accounts', {
+    provider: 'claude', id: normalizeHomePath(server.claudeHome), enabled: false,
+  });
+  assert.equal(response.status, 409);
+  assert.deepEqual(jsonBody(response), { error: 'last-route' });
+});
+
+test('両側オフの段が残っていても、その段が使わない Codex ホームはオフにできる', async t => {
+  let spareId;
+  const server = await configuredServer(t, {
+    prepare: async ({ homeDir, userHome, claudeHome, codexHome }) => {
+      const spare = path.join(userHome, '.codex-spare');
+      for (const home of [codexHome, spare]) {
+        await fs.mkdir(home, { recursive: true });
+        await fs.writeFile(path.join(home, 'auth.json'), '{}');
+      }
+      spareId = normalizeHomePath(spare);
+      await fs.mkdir(homeDir, { recursive: true });
+      await fs.writeFile(path.join(homeDir, 'accounts.json'), JSON.stringify({
+        disabled: { claude: [normalizeHomePath(claudeHome)], codex: [normalizeHomePath(codexHome)] },
+      }));
+    },
+  });
+  const response = await postJson(server, '/api/accounts', { provider: 'codex', id: spareId, enabled: false });
+  assert.equal(response.status, 200);
+  const saved = JSON.parse(await fs.readFile(path.join(server.homeDir, 'accounts.json'), 'utf8'));
+  assert.ok(saved.disabled.codex.includes(spareId));
+});

@@ -1376,8 +1376,9 @@ test('画面は last-route の拒否文を表示し、チェックを戻して�
   const context = pageContext(pageHtml, {
     lastState: { accounts: [{ provider: 'codex', id: '/home/agent', enabled: true }] },
     accountInFlight,
+    document: { activeElement: null },
     postUiAction: async () => ({ ok: false, status: 409, json: async () => ({ error: 'last-route' }) }),
-    showWriteError: message => errors.push(message),
+    showAccountWriteError: message => errors.push(message),
     renderAccounts: () => { input.disabled = accountInFlight.has('codex:/home/agent'); },
   });
   vm.runInContext(functionSource(pageHtml, 'updateAccount'), context);
@@ -1441,7 +1442,7 @@ test('モックは両側を無効にする操作を戻し、次の成功時に�
   });
   const listener = mockHtml.match(/document\.getElementById\('settings-accounts'\)\.addEventListener\('change', event => \{[\s\S]*?^\}\);/m)?.[0];
   assert.ok(listener);
-  vm.runInContext(`${functionSource(mockHtml, 'mockAccountWouldDisableLastRoute')}\n${listener}`, context);
+  vm.runInContext(`${functionSource(mockHtml, 'mockRouteConflicts')}\n${functionSource(mockHtml, 'mockAccountWouldDisableLastRoute')}\n${listener}`, context);
   const claudeInput = { dataset: { account: '/home/claude' }, checked: false };
   changeHandler({ target: claudeInput });
   assert.equal(claudeInput.checked, true);
@@ -6406,4 +6407,77 @@ test('PR の取り直しが失敗したら既存の書き込み失敗表示へ�
   await context.refreshPullRequestsByUser();
   assert.match(errorMessage, /最新の状態を取り直せませんでした/);
   assert.equal(button.disabled, false);
+});
+
+test('アカウントの保存が通ると、保存中に外れたフォーカスを同じ行へ戻し、アカウントのエラーを消す', async () => {
+  const body = {};
+  const document = { activeElement: null, body };
+  const input = { dataset: { provider: 'codex', account: '/home/agent' }, checked: false, disabled: false,
+    matches: () => true, focus() { document.activeElement = this; } };
+  document.activeElement = input;
+  document.getElementById = () => ({ querySelectorAll: () => [input] });
+  let cleared = 0;
+  const accountInFlight = new Set();
+  const context = pageContext(pageHtml, {
+    document,
+    settingsDialog: {},
+    lastState: { accounts: [{ provider: 'codex', id: '/home/agent', enabled: true }] },
+    accountInFlight,
+    postUiAction: async () => {
+      // disabled にした入力からフォーカスが外れた状態を再現する。
+      document.activeElement = body;
+      return { ok: true, json: async () => ({ accounts: [{ provider: 'codex', id: '/home/agent', enabled: false }],
+        routing: {}, routingAvailability: {} }) };
+    },
+    clearAccountWriteError: () => { cleared += 1; },
+    render() {},
+    renderAccounts: () => { input.disabled = accountInFlight.has('codex:/home/agent'); },
+  });
+  vm.runInContext(`${functionSource(pageHtml, 'restoreAccountFocus')}\n${functionSource(pageHtml, 'updateAccount')}`, context);
+  await context.updateAccount({ target: input });
+  assert.equal(document.activeElement, input);
+  assert.equal(input.disabled, false);
+  assert.equal(cleared, 1);
+});
+
+test('保存中に利用者が別の要素へ移ったら、アカウントの行へフォーカスを戻さない', () => {
+  const other = {};
+  const input = { dataset: { provider: 'codex', account: '/home/agent' }, focus() { throw new Error('戻してはいけない'); } };
+  const context = pageContext(pageHtml, {
+    document: { activeElement: other, body: {}, getElementById: () => ({ querySelectorAll: () => [input] }) },
+    settingsDialog: {},
+  });
+  vm.runInContext(functionSource(pageHtml, 'restoreAccountFocus'), context);
+  context.restoreAccountFocus('codex:/home/agent');
+});
+
+test('アカウントの保存が通っても、アカウント以外の操作で出したエラーは消さない', () => {
+  const settingsSaveError = { textContent: '別のエラー', hidden: false };
+  const context = pageContext(pageHtml, {
+    settingsSaveError,
+    writeErrorMessage: '別のエラー',
+    writeErrorUntil: 1,
+    accountWriteError: '',
+    showWriteError(message) { context.writeErrorMessage = message; settingsSaveError.textContent = message; settingsSaveError.hidden = false; },
+    updateConnectionNote() {},
+  });
+  vm.runInContext(`${functionSource(pageHtml, 'showAccountWriteError')}\n${functionSource(pageHtml, 'clearAccountWriteError')}`, context);
+  context.clearAccountWriteError();
+  assert.equal(settingsSaveError.textContent, '別のエラー');
+  context.showAccountWriteError('Claude と、同じ経路で使う Codex のアカウントの両方はオフにできません。');
+  context.clearAccountWriteError();
+  assert.equal(settingsSaveError.textContent, '');
+  assert.equal(settingsSaveError.hidden, true);
+});
+
+test('モックは両側オフの組が残っていても、その段が使わない Codex ホームをオフにできる', () => {
+  const context = pageContext(mockHtml, {
+    DATA: { accounts: [
+      { provider: 'claude', id: '/home/claude', enabled: false, bridge: [] },
+      { provider: 'codex', id: '/home/codex', enabled: false, isDefault: true, bridge: [] },
+      { provider: 'codex', id: '/home/spare', enabled: true, isDefault: false, bridge: [] },
+    ] },
+  });
+  vm.runInContext(`${functionSource(mockHtml, 'mockRouteConflicts')}\n${functionSource(mockHtml, 'mockAccountWouldDisableLastRoute')}`, context);
+  assert.equal(context.mockAccountWouldDisableLastRoute(context.DATA.accounts[2], false), false);
 });
