@@ -1377,8 +1377,9 @@ test('画面は last-route の拒否文を表示し、チェックを戻して�
     lastState: { accounts: [{ provider: 'codex', id: '/home/agent', enabled: true }] },
     accountInFlight,
     document: { activeElement: null },
+    accountFocusKey: null,
     postUiAction: async () => ({ ok: false, status: 409, json: async () => ({ error: 'last-route' }) }),
-    showAccountWriteError: message => errors.push(message),
+    showAccountWriteError: (_key, message) => errors.push(message),
     renderAccounts: () => { input.disabled = accountInFlight.has('codex:/home/agent'); },
   });
   vm.runInContext(functionSource(pageHtml, 'updateAccount'), context);
@@ -6421,6 +6422,7 @@ test('アカウントの保存が通ると、保存中に外れたフォーカ�
   const context = pageContext(pageHtml, {
     document,
     settingsDialog: {},
+    accountFocusKey: null,
     lastState: { accounts: [{ provider: 'codex', id: '/home/agent', enabled: true }] },
     accountInFlight,
     postUiAction: async () => {
@@ -6451,21 +6453,24 @@ test('保存中に利用者が別の要素へ移ったら、アカウントの�
   context.restoreAccountFocus('codex:/home/agent');
 });
 
-test('アカウントの保存が通っても、アカウント以外の操作で出したエラーは消さない', () => {
+test('アカウントのエラーは同じ行の保存が通ったときだけ消し、ほかの操作のエラーは消さない', () => {
   const settingsSaveError = { textContent: '別のエラー', hidden: false };
   const context = pageContext(pageHtml, {
     settingsSaveError,
     writeErrorMessage: '別のエラー',
     writeErrorUntil: 1,
     accountWriteError: '',
+    accountWriteErrorKey: '',
     showWriteError(message) { context.writeErrorMessage = message; settingsSaveError.textContent = message; settingsSaveError.hidden = false; },
     updateConnectionNote() {},
   });
   vm.runInContext(`${functionSource(pageHtml, 'showAccountWriteError')}\n${functionSource(pageHtml, 'clearAccountWriteError')}`, context);
-  context.clearAccountWriteError();
+  context.clearAccountWriteError('codex:/home/a');
   assert.equal(settingsSaveError.textContent, '別のエラー');
-  context.showAccountWriteError('Claude と、同じ経路で使う Codex のアカウントの両方はオフにできません。');
-  context.clearAccountWriteError();
+  context.showAccountWriteError('codex:/home/a', 'Claude と、同じ経路で使う Codex のアカウントの両方はオフにできません。');
+  context.clearAccountWriteError('codex:/home/b');
+  assert.equal(settingsSaveError.hidden, false);
+  context.clearAccountWriteError('codex:/home/a');
   assert.equal(settingsSaveError.textContent, '');
   assert.equal(settingsSaveError.hidden, true);
 });
@@ -6480,4 +6485,41 @@ test('モックは両側オフの組が残っていても、その段が使わ�
   });
   vm.runInContext(`${functionSource(mockHtml, 'mockRouteConflicts')}\n${functionSource(mockHtml, 'mockAccountWouldDisableLastRoute')}`, context);
   assert.equal(context.mockAccountWouldDisableLastRoute(context.DATA.accounts[2], false), false);
+});
+
+test('保存が重なったときは、最後にフォーカスがあった行だけへフォーカスを戻す', async () => {
+  const body = {};
+  const document = { activeElement: null, body };
+  const makeInput = id => ({ dataset: { provider: 'codex', account: id }, checked: false, disabled: false,
+    matches: () => true, focus() { document.activeElement = this; } });
+  const first = makeInput('/home/a');
+  const second = makeInput('/home/b');
+  document.getElementById = () => ({ querySelectorAll: () => [first, second] });
+  const accounts = [{ provider: 'codex', id: '/home/a', enabled: true }, { provider: 'codex', id: '/home/b', enabled: true }];
+  const finish = [];
+  const context = pageContext(pageHtml, {
+    document,
+    settingsDialog: {},
+    accountFocusKey: null,
+    lastState: { accounts },
+    accountInFlight: new Set(),
+    postUiAction: () => new Promise(resolve => finish.push(() => resolve({ ok: true,
+      json: async () => ({ accounts, routing: {}, routingAvailability: {} }) }))),
+    clearAccountWriteError() {},
+    render() {},
+    renderAccounts() {},
+  });
+  vm.runInContext(`${functionSource(pageHtml, 'restoreAccountFocus')}\n${functionSource(pageHtml, 'updateAccount')}`, context);
+  document.activeElement = first;
+  const firstSave = context.updateAccount({ target: first });
+  document.activeElement = second;
+  const secondSave = context.updateAccount({ target: second });
+  // どちらの入力も disabled になり、フォーカスが外れた状態を再現する。
+  document.activeElement = body;
+  finish[0]();
+  await firstSave;
+  assert.equal(document.activeElement, body);
+  finish[1]();
+  await secondSave;
+  assert.equal(document.activeElement, second);
 });

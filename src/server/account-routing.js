@@ -323,8 +323,8 @@ class AccountRoutingState {
       error.statusCode = 400;
       throw error;
     }
-    // 定期の再読込より前に定義が変わっていても、拒否の判定と実効値の計算で同じ定義を使う。
-    await this.reloadSources();
+    // 定義を読み直して実効値まで反映してから判定する。保存が済むまでは読み直さず、判定と実効値で同じ定義を使う。
+    await this.refreshCurrent();
     const detected = input.provider === 'claude'
       ? id === normalizeHomePath(this.claudeHome)
       : this.codexHomes.some(home => home.id === id);
@@ -359,7 +359,7 @@ class AccountRoutingState {
     }
     this.disabled = next;
     try {
-      await this.refreshCurrent();
+      await this.applyEffectiveRouting();
     } catch (error) {
       this.disabled = previous;
       await this.restoreWrite('accounts.json', { disabled: previous });

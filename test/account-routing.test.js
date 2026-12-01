@@ -508,6 +508,49 @@ test('定義を変えた直後のアカウント操作も、読み直した定�
   });
   assert.equal(response.status, 409);
   assert.deepEqual(jsonBody(response), { error: 'last-route' });
+  // 拒否したときも、読み直した定義(オフにしたホームを使う)と実効値が食い違わない。
+  const routing = JSON.parse(await fs.readFile(path.join(server.homeDir, 'routing.json'), 'utf8'));
+  assert.equal(routing.agents, 'claude');
+});
+
+test('保存の途中で定義が変わっても、拒否の判定に使った定義で実効値を決める', async t => {
+  let definitionPath;
+  let onAccountsSave = null;
+  const fileSystem = new Proxy(fs, {
+    get(target, property) {
+      if (property === 'rename') return async (source, destination) => {
+        if (path.basename(destination) === 'accounts.json') await onAccountsSave?.();
+        return target.rename(source, destination);
+      };
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  const server = await configuredServer(t, {
+    prepare: async ({ homeDir, userHome, codexHome }) => {
+      const spare = path.join(userHome, '.codex-spare');
+      for (const home of [codexHome, spare]) {
+        await fs.mkdir(home, { recursive: true });
+        await fs.writeFile(path.join(home, 'auth.json'), '{}');
+      }
+      definitionPath = path.join(userHome, '.claude', 'gpt-agents', 'impl-hard.md');
+      await fs.mkdir(path.dirname(definitionPath), { recursive: true });
+      await fs.writeFile(definitionPath, '---\ncodex_home: ~/.codex\ncodex_model: model\n---\n');
+      await fs.mkdir(homeDir, { recursive: true });
+      await fs.writeFile(path.join(homeDir, 'accounts.json'), JSON.stringify({
+        disabled: { claude: [], codex: [normalizeHomePath(spare)] },
+      }));
+    },
+    serverOptions: { accountRefreshIntervalMs: 60_000, storageOptions: { fileSystem } },
+  });
+  onAccountsSave = () => fs.writeFile(definitionPath, '---\ncodex_home: ~/.codex-spare\ncodex_model: model\n---\n');
+  const response = await postJson(server, '/api/accounts', {
+    provider: 'claude', id: normalizeHomePath(server.claudeHome), enabled: false,
+  });
+  assert.equal(response.status, 200);
+  // 判定に使った定義では段のホームがオンなので、Claude をオフにした段は Codex になる。
+  const routing = JSON.parse(await fs.readFile(path.join(server.homeDir, 'routing.json'), 'utf8'));
+  assert.equal(routing.agents, 'codex');
 });
 
 test('両側オフの段が残っていても、その段が使わない Codex ホームはオフにできる', async t => {
