@@ -378,6 +378,8 @@ class AccountRoutingState {
   }
 
   async updateRoute(key, value) {
+    // アカウントの操作と同じく、定義を読み直して実効値まで反映してから判定する。
+    await this.refreshCurrent();
     if (this.routeAvailability()[key] !== true) {
       const error = new Error('Routing choices are unavailable');
       error.statusCode = 409;

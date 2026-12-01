@@ -1403,6 +1403,8 @@ function mockAccountWouldDisableLastRoute(account, enabled) {
     .some(conflict => !before.includes(conflict));
 }
 
+// 拒否の文言を出した行。同じ行の切り替えが通ったときだけ文言を消し、ほかの行の成功では残す。
+let accountErrorId = null;
 document.getElementById('settings-accounts').addEventListener('change', event => {
   const account = DATA.accounts.find(a => a.id === event.target.dataset.account);
   if (!account) return;
@@ -1410,10 +1412,14 @@ document.getElementById('settings-accounts').addEventListener('change', event =>
     event.target.checked = account.enabled;
     settingsSaveError.textContent = 'Claude と、同じ経路で使う Codex のアカウントの両方はオフにできません。';
     settingsSaveError.hidden = false;
+    accountErrorId = account.id;
     return;
   }
-  settingsSaveError.textContent = '';
-  settingsSaveError.hidden = true;
+  if (accountErrorId === account.id) {
+    accountErrorId = null;
+    settingsSaveError.textContent = '';
+    settingsSaveError.hidden = true;
+  }
   account.enabled = event.target.checked;
   // 見つからないホームは、オンに戻した時点で一覧から外す。オフにした記録だけが残っていた行のため。
   if (account.enabled && !account.detected) DATA.accounts.splice(DATA.accounts.indexOf(account), 1);

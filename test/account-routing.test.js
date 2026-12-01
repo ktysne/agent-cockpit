@@ -574,3 +574,21 @@ test('両側オフの段が残っていても、その段が使わない Codex �
   const saved = JSON.parse(await fs.readFile(path.join(server.homeDir, 'accounts.json'), 'utf8'));
   assert.ok(saved.disabled.codex.includes(spareId));
 });
+
+test('定義を変えた直後の経路の選択も、読み直した定義で判定する', async t => {
+  let definitionPath;
+  const server = await configuredServer(t, {
+    prepare: async ({ userHome, codexHome }) => {
+      await fs.mkdir(codexHome, { recursive: true });
+      await fs.writeFile(path.join(codexHome, 'auth.json'), '{}');
+      definitionPath = path.join(userHome, '.claude', 'gpt-agents', 'impl-hard.md');
+      await fs.mkdir(path.dirname(definitionPath), { recursive: true });
+      await fs.writeFile(definitionPath, '---\ncodex_home: ~/.codex\ncodex_model: model\n---\n');
+    },
+    serverOptions: { accountRefreshIntervalMs: 60_000 },
+  });
+  await fs.writeFile(definitionPath, '---\ncodex_enabled: false\ncodex_home: ~/.codex\ncodex_model: model\n---\n');
+  const response = await postJson(server, '/api/routing', { key: 'agents', value: 'codex' });
+  assert.equal(response.status, 409);
+  assert.deepEqual(jsonBody(response), { error: 'routing-unavailable' });
+});

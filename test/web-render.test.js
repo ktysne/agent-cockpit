@@ -1428,16 +1428,17 @@ test('モックは一覧に無い既定 Codex ホームも経路で使える扱�
   assert.equal(sides.codex, true);
 });
 
-test('モックは両側を無効にする操作を戻し、次の成功時にエラーを消す', () => {
+test('モックは両側を無効にする操作を戻し、同じ行の切り替えが通ったときだけエラーを消す', () => {
   let changeHandler;
   const accountRoot = { addEventListener: (_name, handler) => { changeHandler = handler; } };
   const context = pageContext(mockHtml, {
     DATA: { accounts: [
-      { provider: 'claude', id: '/home/claude', enabled: true, bridge: [] },
-      { provider: 'codex', id: '/home/codex', enabled: false, isDefault: true, bridge: [] },
+      { provider: 'claude', id: '/home/claude', enabled: true, detected: true, bridge: [] },
+      { provider: 'codex', id: '/home/codex', enabled: false, detected: true, isDefault: true, bridge: [] },
     ] },
     document: { getElementById: () => accountRoot },
     settingsSaveError: { textContent: '', hidden: true },
+    accountErrorId: null,
     renderAccounts() {},
     renderRouting() {},
   });
@@ -1450,8 +1451,12 @@ test('モックは両側を無効にする操作を戻し、次の成功時に�
   assert.equal(context.settingsSaveError.textContent, 'Claude と、同じ経路で使う Codex のアカウントの両方はオフにできません。');
   assert.equal(context.settingsSaveError.hidden, false);
 
-  context.DATA.accounts[1].enabled = true;
-  changeHandler({ target: { dataset: { account: '/home/codex' }, checked: false } });
+  changeHandler({ target: { dataset: { account: '/home/codex' }, checked: true } });
+  assert.equal(context.DATA.accounts[1].enabled, true);
+  assert.equal(context.settingsSaveError.hidden, false);
+
+  changeHandler({ target: { dataset: { account: '/home/claude' }, checked: false } });
+  assert.equal(context.DATA.accounts[0].enabled, false);
   assert.equal(context.settingsSaveError.textContent, '');
   assert.equal(context.settingsSaveError.hidden, true);
 });
