@@ -7,6 +7,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { AwayState, DashboardState } = require('./state');
 const { RoutingState } = require('./routing');
+const { AccountRoutingState } = require('./account-routing');
 const { PerfMetrics } = require('./perf-metrics');
 const { AtomicJsonWriter, atomicWriteJson } = require('./json-storage');
 const { isGithubCredentialEnvironmentVariable } = require('./credential-environment');
@@ -173,6 +174,7 @@ function createRequestHandler(options) {
     state,
     away,
     routing,
+    accountRouting,
     answerDelivery,
     dev,
     getServerInfo,
@@ -205,6 +207,7 @@ function createRequestHandler(options) {
     state,
     away,
     routing,
+    accountRouting,
     answerDelivery,
     dev,
     findSessionIdByPid,
@@ -227,7 +230,7 @@ function createRequestHandler(options) {
     handleEstimate, handleHiddenSessions, handleHiddenDecisions, handleHiddenPullRequests, handleRecordDeletions, handleClosedDecisions, handleClosedTasks,
     handleClosedAgents, handleSeen, handleDisplay, handleDecisionAnswer, handleLaunchRequest, handleWorktreeTerminal,
   } = createUiSessionRoutes(ctx);
-  const { handleAwayState, handleAway, handleRouting, handleOpenUrl, handleUpdateCheck, handlePersistenceRetry } = createSettingsRoutes(ctx);
+  const { handleAwayState, handleAway, handleRouting, handleAccounts, handleOpenUrl, handleUpdateCheck, handlePersistenceRetry } = createSettingsRoutes(ctx);
 
   const invalidSessionId = { valid: (params) => validSessionId(params[1]), status: 400, error: 'Invalid session id' };
   const unknownSessionId = { valid: (params) => isShortSessionId(params[1]), status: 404, error: 'Session not found' };
@@ -307,6 +310,7 @@ function createRequestHandler(options) {
     { method: 'POST', path: '/api/closed-agents', auth: 'ui', body: 'json', handler: handleClosedAgents },
     { method: 'POST', path: '/api/away', auth: 'ui-optional-origin', body: 'json', handler: handleAway },
     { method: 'POST', path: '/api/routing', auth: 'ui', body: 'json', handler: handleRouting },
+    { method: 'POST', path: '/api/accounts', auth: 'ui', body: 'json', handler: handleAccounts },
     { method: 'POST', path: '/api/open-url', auth: 'ui', body: 'json', handler: handleOpenUrl },
     { method: 'GET', path: '/api/doctor', auth: 'none', body: 'none', handler: ({ response }) => {
       jsonResponse(response, 200, ctx.doctorChecker?.details() || null);
@@ -476,6 +480,7 @@ async function startServer(options = {}) {
   let state;
   let away;
   let routing;
+  let accountRouting;
   try {
     state = options.state || await DashboardState.load(homeDir, {
       writer: storageWriter,
@@ -489,6 +494,18 @@ async function startServer(options = {}) {
     routing = options.routing || await RoutingState.load(homeDir, {
       writer: storageWriter,
       fileSystem: storageFileSystem,
+      readRetryOptions: options.storageOptions?.readRetryOptions,
+    });
+    accountRouting = options.accountRouting || await AccountRoutingState.load({
+      homeDir,
+      userHome: options.userHome,
+      claudeHome,
+      codexHome,
+      environment: options.environment,
+      writer: storageWriter,
+      routing,
+      fileSystem: options.storageOptions?.fileSystem || fs,
+      discoveryFileSystem: options.accountOptions?.discoveryFileSystem,
       readRetryOptions: options.storageOptions?.readRetryOptions,
     });
   } catch (error) {
@@ -763,6 +780,7 @@ async function startServer(options = {}) {
     state,
     away,
     routing,
+    accountRouting,
     answerDelivery,
     pullRequestTracker,
     pullRequestMergeManager,

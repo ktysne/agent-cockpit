@@ -34,6 +34,7 @@
         "settings.terminal": ".settings-theme-row:has(#settings-terminal-select)",
         "settings.pull-default-branch": ".settings-theme-row:has(#settings-pull-default-branch)",
         "settings.import-app-tasks": ".settings-theme-row:has(#settings-import-app-tasks)",
+        "settings.accounts": "#settings-accounts",
         "settings.order": ".settings-section-order",
         "settings.manual": ".settings-manual-link",
         "settings.close": "#settings-close"

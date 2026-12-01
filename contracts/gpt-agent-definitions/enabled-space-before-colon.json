@@ -1,0 +1,5 @@
+{
+  "description": "キーとコロンの間に空白がある行は、そのキーの行として読まない。",
+  "definition": "---\nname: contract-case\ndescription: 契約ケース\ncodex_home: ~/.codex-subagent\ncodex_enabled : false\ncodex_model: model-contract\ncodex_reasoning_effort: low\ncodex_sandbox: workspace-write\n---\n\n定義本文。\n",
+  "expected": { "status": "ok", "reason": null, "codex_home": "~/.codex-subagent" }
+}

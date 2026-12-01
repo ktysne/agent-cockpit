@@ -142,12 +142,19 @@ async function startDemoServer(options = {}) {
 
   try {
     temporaryRoot = await fs.mkdtemp(path.join(options.temporaryParent || os.tmpdir(), 'agent-cockpit-manual-'));
-    const homeDir = path.join(temporaryRoot, 'cockpit');
-    const claudeHome = path.join(temporaryRoot, 'claude');
-    const codexHome = path.join(temporaryRoot, 'codex');
     const userHome = path.join(temporaryRoot, 'user');
+    const homeDir = path.join(temporaryRoot, 'cockpit');
+    const claudeHome = path.join(userHome, '.claude');
+    const codexHome = path.join(userHome, '.codex');
     const workRoot = path.join(temporaryRoot, 'work');
     await Promise.all([homeDir, claudeHome, codexHome, userHome, workRoot].map((directory) => fs.mkdir(directory, { recursive: true })));
+    for (const accountHome of [path.join(userHome, '.codex'), path.join(userHome, '.codex-subagent')]) {
+      await fs.mkdir(accountHome, { recursive: true });
+      await fs.writeFile(path.join(accountHome, 'auth.json'), '{}\n');
+    }
+    await writeJson(path.join(homeDir, 'accounts.json'), {
+      disabled: { claude: [], codex: [path.join(userHome, '.codex-old')] },
+    });
 
     const gitConfig = path.join(temporaryRoot, 'gitconfig');
     await fs.writeFile(gitConfig, '');
@@ -194,7 +201,7 @@ async function startDemoServer(options = {}) {
     for (const agent of scenario.gptAgents || []) {
       await fs.mkdir(path.join(claudeHome, 'gpt-agents'), { recursive: true });
       await fs.writeFile(path.join(claudeHome, 'gpt-agents', `${agent.name}.md`), agentDefinitionText({
-        name: agent.name, codex_model: agent.model, codex_reasoning_effort: agent.effort,
+        name: agent.name, codex_home: agent.codexHome || '~/.codex-subagent', codex_model: agent.model, codex_reasoning_effort: agent.effort,
       }));
     }
 

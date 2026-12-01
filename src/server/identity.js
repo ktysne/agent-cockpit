@@ -186,6 +186,49 @@ function codexHomeFromOptions(options = {}) {
   return path.join(options.userHome || os.homedir(), '.codex');
 }
 
+function normalizeHomePath(value) {
+  const paths = pathApiFor(value);
+  const resolved = paths.resolve(value);
+  const withoutTrailingSeparators = resolved.replace(/[\\/]+$/, '') || paths.parse(resolved).root;
+  return (paths === path.win32 ? withoutTrailingSeparators.toLowerCase() : withoutTrailingSeparators).replace(/\\/g, '/');
+}
+
+function codexHomeHasCredentials(homeDir, fileSystem = fs) {
+  for (const name of ['auth.json', 'config.toml']) {
+    try {
+      if (fileSystem.statSync(path.join(homeDir, name)).isFile()) return true;
+    } catch {}
+  }
+  return false;
+}
+
+function discoverCodexHomes(options = {}) {
+  const userHome = path.resolve(options.userHome || os.homedir());
+  const fileSystem = options.fileSystem || fs;
+  const defaultHome = codexHomeFromOptions(options);
+  const candidates = new Map();
+  const addCandidate = (homeDir) => candidates.set(normalizeHomePath(homeDir), path.resolve(homeDir));
+
+  try {
+    for (const entry of fileSystem.readdirSync(userHome, { withFileTypes: true })) {
+      if (!entry.name.startsWith('.codex')) continue;
+      const candidate = path.join(userHome, entry.name);
+      let isDirectory = entry.isDirectory();
+      if (!isDirectory) {
+        try { isDirectory = fileSystem.statSync(candidate).isDirectory(); } catch {}
+      }
+      if (isDirectory) addCandidate(candidate);
+    }
+  } catch {}
+  addCandidate(defaultHome);
+
+  const defaultId = normalizeHomePath(defaultHome);
+  return [...candidates].filter(([, homeDir]) => codexHomeHasCredentials(homeDir, fileSystem))
+    .map(([id, homeDir]) => ({ id, homeDir, label: pathApiFor(homeDir).basename(homeDir), isDefault: id === defaultId }))
+    .sort((left, right) => Number(right.isDefault) - Number(left.isDefault) ||
+      (left.label < right.label ? -1 : left.label > right.label ? 1 : left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+}
+
 // bridge は CLAUDE_CONFIG_DIR を見ずに ~/.claude の tools/ と gpt-agents/ を使う作りなので、Claude のホームに加えて ~/.claude も探す。
 function pathsInClaudeHomes(claudeHome, userHome, ...segments) {
   const paths = [path.join(claudeHome, ...segments), path.join(userHome, '.claude', ...segments)];
@@ -207,5 +250,5 @@ function cockpitHomeFromOptions(options = {}) {
   return path.join(options.userHome || require('node:os').homedir(), '.agent-cockpit');
 }
 
-module.exports = { productFromCwd, codexWorktreeProduct, branchFromCwd, claudeHomeFromOptions, codexHomeFromOptions, codexAgentScriptPaths, codexAgentDefinitionPaths, cockpitHomeFromOptions,
+module.exports = { productFromCwd, codexWorktreeProduct, branchFromCwd, claudeHomeFromOptions, codexHomeFromOptions, codexHomeHasCredentials, discoverCodexHomes, normalizeHomePath, codexAgentScriptPaths, codexAgentDefinitionPaths, cockpitHomeFromOptions,
   gitDirectoryFromFile, repositoryRootFromGitDirectory };

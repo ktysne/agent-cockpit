@@ -1,0 +1,5 @@
+{
+  "description": "シングルクォート付きの codex_enabled false を GPT 側の無効化として読み取る。",
+  "definition": "---\nname: contract-case\ndescription: 契約ケース\ncodex_home: ~/.codex-subagent\ncodex_enabled: 'false'\ncodex_model: model-contract\ncodex_reasoning_effort: low\ncodex_sandbox: workspace-write\n---\n\n定義本文。\n",
+  "expected": { "status": "disabled", "reason": "codex-disabled", "codex_home": "~/.codex-subagent" }
+}

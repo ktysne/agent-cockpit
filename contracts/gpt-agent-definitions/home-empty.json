@@ -1,0 +1,5 @@
+{
+  "description": "codex_home の値が空の定義を認証ホーム未設定として返す。",
+  "definition": "---\nname: contract-case\ndescription: 契約ケース\ncodex_home:\ncodex_model: model-contract\ncodex_reasoning_effort: low\ncodex_sandbox: workspace-write\n---\n\n定義本文。\n",
+  "expected": { "status": "invalid", "reason": "codex-home-unset", "codex_home": null }
+}

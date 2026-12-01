@@ -9,7 +9,7 @@
   画面の上に重なって開き、<span class="ui">閉じる</span> のボタンか、画面の外側を押すと閉じます。
   変えた設定は、その場で保存されて、一覧に反映されます。保存のボタンはありません。
   項目名の横に <span class="ui">i</span> のボタンがある項目は、押すとその項目の説明が開きます。説明は、ほかの場所を押すか Esc キーで閉じます。</p>
-  <figure class="guide-map" id="settings-dialog-map" data-shot="settings-dialog/dialog" data-alt="開いた設定の画面。表示の見出しの下に、配色、前回見てから、マージできますと出す条件、終わったものを非表示にする、3 つの時間の入力欄、GitHub CLI の同時起動上限数、ターミナルで開く端末、既定ブランチへのマージ後に作業ツリーを最新にする、デスクトップアプリのタスク一覧の取り込み、セクションの並び順が並び、左下にマニュアルのリンク、右下に閉じるのボタンがある">
+  <figure class="guide-map" id="settings-dialog-map" data-shot="settings-dialog/dialog" data-alt="開いた設定の画面。表示設定とアカウントの見出し、Claude Code と Codex のアカウント行、各種表示設定が並び、左下にマニュアルのリンク、右下に閉じるのボタンがある">
     <ol class="guide-list">
       <li data-part="settings.theme" data-at="0.7450,0.2105"><b><span class="ui">配色</span></b>：画面の明るさを選びます(<a href="#settings-theme">配色</a>)。</li>
       <li data-part="settings.since-seen" data-at="0.7450,0.2347"><b><span class="ui">前回見てから</span></b>：「前回見てから」の欄を出すかどうかを選びます(<a href="#settings-since-seen">前回見てから</a>)。</li>
@@ -23,6 +23,7 @@
       <li data-part="settings.pull-default-branch" data-at="0.7450,0.5875"><b><span class="ui">既定ブランチへのマージ後、既定ブランチの作業ツリーを最新にする</span></b>：マージ後に作業ツリーを更新するか選びます(<a href="#settings-pull-default-branch">既定ブランチへのマージ後に作業ツリーを最新にする</a>)。</li>
       <li data-part="settings.import-app-tasks" data-at="0.7450,0.6103"><b><span class="ui">デスクトップアプリのタスク一覧を取り込む</span></b>：Claude Code デスクトップアプリのタスク一覧を取り込むか選びます(<a href="#settings-import-app-tasks">デスクトップアプリのタスク一覧を取り込む</a>)。</li>
       <li data-part="settings.order" data-at="0.7450,0.6373"><b><span class="ui">セクションの並び順</span></b>：一覧の欄の並び順を決めます(<a href="#settings-order">セクションの並び順</a>)。</li>
+      <li data-part="settings.accounts" data-at="0.7500,0.7350"><b><span class="ui">アカウント</span></b>：Claude と Codex の認証ホームごとに使うかを切り替えます(<a href="#settings-accounts">アカウント</a>)。</li>
       <li data-part="settings.manual" data-place="right"><b><span class="ui">マニュアル</span></b>：このマニュアルを、既定のブラウザーで開きます。</li>
       <li data-part="settings.close" data-at="0.7450,0.8503"><b><span class="ui">閉じる</span></b>：設定の画面を閉じます。</li>
     </ol>
@@ -38,6 +39,19 @@
     <li>それ以外の項目：常駐サーバーに保存します。同じ常駐サーバーを開いているブラウザーとウィンドウで共通です</li>
   </ul>
   <p>保存先の詳細は、<a href="#settings-storage">設定の保存先</a>にあります。</p>
+
+  <h3 id="settings-accounts">アカウント</h3>
+  <p><span class="ui">アカウント</span> には検出した Claude Code のホームと、認証ファイルまたは設定ファイルがある Codex ホームが表示されます。
+  Codex ホームはユーザーホーム直下の <code>.codex*</code> ディレクトリと、設定された既定ホームから検出します。
+  パス、bridge の用途、アカウントごとの有効状態を確認できます。</p>
+  <p>チェックを外すと、そのアカウントを次に起動するサブエージェントとクロスレビューで使いません。
+  設定は操作した時点で保存されます。
+  無効にしたホームが検出されなくなっても「見つかりません」と表示して残るので、チェックを戻せます。
+  すべての bridge 定義が Codex を停止している用途には「定義で無効」と表示します。
+  保存できないときはチェックを元に戻し、設定画面にエラーを表示します。</p>
+  <p>Codex の認証情報の中身は読みません。
+  無効にしたアカウントの記録は常駐サーバーの <code>accounts.json</code> に保存します。
+  新しく見つかったアカウントは有効として扱います。</p>
   <div class="note">時間の入力欄に、範囲外の値や整数でない値を入れると、「1〜120 分の値を入力してください。」のように範囲が出て、元の値に戻ります。
   値は、入力欄から出るか、Enter を押したときに確定します。</div>
   <p>常駐サーバーへの送信に失敗したときは、設定画面の下に <span class="ui">表示の設定を保存できませんでした</span> と出て、項目は最後に保存できた値に戻ります。
@@ -238,7 +252,7 @@
   <p>設定と操作の結果は、保存先が 3 通りに分かれます。</p>
   <ul>
     <li><b>ブラウザー</b>：<span class="ui">配色</span> と <span class="ui">前回見てから</span> です。ブラウザーの <code>localStorage</code> に保存するので、ブラウザーごと、ウィンドウの種類ごとに別々です。タスクトレイから開くウィンドウは専用のプロファイルを使うので、普段のブラウザーとは別に設定します</li>
-    <li><b>常駐サーバー</b>：表示モード、カードの固定、並べ替え、畳み、隠した種類、セクションの並び順、<span class="ui">「マージできます」と出す条件</span>、<span class="ui">終わったものを非表示にする</span>、待ち時間と更新の無いセッションを隠すまでの時間、<span class="ui">離席中に質問の回答を待つ時間 (1〜30 分)</span>、<span class="ui">GitHub CLI の同時起動上限数 (1〜32)</span>、<span class="ui">「ターミナルで開く」で使う端末</span>、<span class="ui">既定ブランチへのマージ後、既定ブランチの作業ツリーを最新にする</span>、<span class="ui">デスクトップアプリのタスク一覧を取り込む</span>、診断ログの <span class="ui">レベル</span> です。保存先の <code>store.json</code> に書くので、同じ常駐サーバーを開いているすべてのブラウザーで共通です。外したセッションの記録も、ここに保存されます</li>
+    <li><b>常駐サーバー</b>：表示モード、カードの固定、並べ替え、畳み、隠した種類、セクションの並び順、<span class="ui">「マージできます」と出す条件</span>、<span class="ui">終わったものを非表示にする</span>、待ち時間と更新の無いセッションを隠すまでの時間、<span class="ui">離席中に質問の回答を待つ時間 (1〜30 分)</span>、<span class="ui">GitHub CLI の同時起動上限数 (1〜32)</span>、<span class="ui">「ターミナルで開く」で使う端末</span>、<span class="ui">既定ブランチへのマージ後、既定ブランチの作業ツリーを最新にする</span>、<span class="ui">デスクトップアプリのタスク一覧を取り込む</span>、アカウントの有効状態、選んだ経路、診断ログの <span class="ui">レベル</span> です。表示や操作の設定は <code>store.json</code>、アカウントは <code>accounts.json</code>、選択した経路は <code>routing-choice.json</code> に保存し、同じ常駐サーバーを開いているすべてのブラウザーで共有します。外したセッションの記録も常駐サーバーに保存されます</li>
     <li><b>ページを開いている間だけ</b>：更新の無いセッションの <span class="ui">表示する</span>、タスクや判断事項の開閉、書きかけの回答です。ページを開き直すと、元に戻ります</li>
   </ul>
   <p>別のウィンドウで変えた常駐サーバーの設定は、2 秒ごとの状態の取得で、開いている画面にも反映されます。</p>

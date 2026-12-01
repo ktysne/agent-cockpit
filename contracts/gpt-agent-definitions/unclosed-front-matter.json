@@ -1,0 +1,5 @@
+{
+  "description": "閉じていないフロントマターの status と reason を固定する。",
+  "definition": "---\nname: contract-case\ndescription: 契約ケース\ncodex_home: ~/.codex-subagent\ncodex_model: model-contract\n",
+  "expected": { "status": "unreadable", "reason": "front-matter-unreadable-user", "codex_home": null }
+}

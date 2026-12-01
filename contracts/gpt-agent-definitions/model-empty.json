@@ -1,0 +1,5 @@
+{
+  "description": "codex_model の値が空の定義を GPT 側未設定として返す。",
+  "definition": "---\nname: contract-case\ndescription: 契約ケース\ncodex_home: ~/.codex-subagent\ncodex_model:\ncodex_reasoning_effort: low\ncodex_sandbox: workspace-write\n---\n\n定義本文。\n",
+  "expected": { "status": "disabled", "reason": "model-unset", "codex_home": "~/.codex-subagent" }
+}

@@ -1247,8 +1247,8 @@ test('モックの作業行も名前と時刻の後に全幅の詳細を並べ�
 
 test('経路の段は連携に応じて表示し、無効なサブエージェントの札を隠す', () => {
   const html = readWebPage();
-  const routing = sourceBetween(html, 'function routeName', '\nasync function updateRouting');
-  const routeTag = sourceBetween(html, 'function routeTag', '\nfunction appendModelLine');
+  const routing = ['routeName', 'layoutRouting', 'renderRouting'].map(name => functionSource(html, name)).join('\n');
+  const routeTag = functionSource(html, 'routeTag');
   assert.ok(routing && routeTag);
 
   const root = {
@@ -1265,6 +1265,7 @@ test('経路の段は連携に応じて表示し、無効なサブエージェ�
     },
     ROUTE_VALUES: new Set(['default', 'codex', 'claude']),
     routing: { agents: 'default', review: 'default' },
+    routingAvailability: { agents: true, review: true },
     codexAgentAvailable: false,
     crossReviewAvailable: false,
     document,
@@ -1293,7 +1294,31 @@ test('経路の段は連携に応じて表示し、無効なサブエージェ�
   assert.ok(root.innerHTML.indexOf('data-route="agents"') < root.innerHTML.indexOf('data-route="review"'));
   assert.equal((root.innerHTML.match(/data-route="agents"/g) || []).length, 3);
   assert.equal((root.innerHTML.match(/data-route="review"/g) || []).length, 3);
+  context.renderRouting({ agents: 'codex', review: 'claude' }, { codexAgent: true, crossReview: true }, { agents: false, review: true });
+  assert.equal((root.innerHTML.match(/data-route="agents"/g) || []).length, 0);
+  assert.equal((root.innerHTML.match(/data-route="review"/g) || []).length, 3);
   assert.doesNotMatch(root.innerHTML, /aria-describedby|未対応/);
+});
+
+test('アカウント一覧は検出状態と bridge の用途を表示する', () => {
+  const root = { innerHTML: '' };
+  const context = pageContext(pageHtml, {
+    ROUTE_USE: { agents: 'サブエージェント', review: 'レビュー' },
+    document: { getElementById: () => root },
+    esc: value => String(value),
+  });
+  vm.runInContext(`${functionSource(pageHtml, 'accountDetail')}\n${functionSource(pageHtml, 'renderAccounts')}`, context);
+  context.renderAccounts([
+    { provider: 'claude', label: 'Claude Code', path: '~/.claude', enabled: true, detected: true, bridge: [] },
+    { provider: 'codex', label: '.codex', path: '~/.codex', enabled: true, detected: true, bridge: [{ route: 'review', state: 'enabled' }] },
+    { provider: 'codex', label: '.codex-subagent', path: '~/.codex-subagent', enabled: true, detected: true, bridge: [{ route: 'agents', state: 'stopped' }] },
+    { provider: 'codex', label: '.codex-old', path: '~/.codex-old', enabled: false, detected: false, bridge: [] },
+  ]);
+  assert.match(root.innerHTML, /<h4>Claude<\/h4>/);
+  assert.match(root.innerHTML, /<h4>Codex<\/h4>/);
+  assert.match(root.innerHTML, /bridge: レビュー/);
+  assert.match(root.innerHTML, /class="stopped">bridge: サブエージェント\(定義で無効\)<\/span>/);
+  assert.match(root.innerHTML, /~\/\.codex-old ・ 見つかりません/);
 });
 
 test('クロスレビューの行は往復数と head の状態を表示する', () => {

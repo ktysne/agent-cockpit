@@ -213,8 +213,7 @@ function isCodexNotStartedResult(result) {
   return result?.status === 'failed' && result.exitCode === 3;
 }
 
-// bridge が Codex を起動しなくても、クロスレビューの CLI は同じプロンプトで直接起動へ切り替えてレビューを続ける。
-// そのため、クロスレビューの行では、呼び出しが失敗で終わったときだけ exit=3 を結果として扱う。
+// bridge の定義が Codex を止めたときは ai-cross-review が Claude 代替を実行するため、exit=3 だけではレビュー全体の終了と判定しない。
 function ignoresReviewResult(session, agent, result, endedInFailure) {
   return session.codexReviewAgentIds.has(agent.agent_id) && isCodexNotStartedResult(result) && !endedInFailure;
 }

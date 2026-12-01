@@ -191,3 +191,20 @@ test('.agents にだけ cross-review があると checkout 不明の導入済み
   const item = result.report.checkouts.find(item => item.tool === 'ai-cross-review');
   assert.equal(item.status, 'not-found');
 });
+
+test('認証ファイルのある Codex ホームに cross-review があれば導入済みとして報告する', async t => {
+  const f = await fixture(t);
+  const codexHome = path.join(f.options.userHome, '.codex-secondary');
+  await write(path.join(codexHome, 'config.toml'), '');
+  await write(path.join(codexHome, 'skills/cross-review/SKILL.md'), 'review');
+  const result = await run(f, ['--check']);
+  const item = result.report.checkouts.find(item => item.tool === 'ai-cross-review');
+  assert.equal(item.status, 'not-found');
+});
+
+test('認証情報の無い .codex* ディレクトリの cross-review は導入済みと扱わない', async t => {
+  const f = await fixture(t);
+  await write(path.join(f.options.userHome, '.codex-empty/skills/cross-review/SKILL.md'), 'review');
+  const result = await run(f, ['--check']);
+  assert.equal(result.report.checkouts.some(item => item.tool === 'ai-cross-review'), false);
+});

@@ -75,6 +75,7 @@ module.exports = function basic({ baseTime }) {
     gptAgents: [
       { name: 'impl-standard', model: 'gpt-5.5-codex', effort: 'high' },
       { name: 'impl-light', model: 'gpt-5.5-codex', effort: 'medium' },
+      { name: 'codex-review', model: 'gpt-5.5-codex', effort: 'high', codexHome: '~/.codex' },
     ],
 
     github: {
