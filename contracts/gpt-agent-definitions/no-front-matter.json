@@ -1,0 +1,5 @@
+{
+  "description": "フロントマターが無い定義の status と reason を固定する。",
+  "definition": "フロントマターの無い定義本文。\n",
+  "expected": { "status": "unreadable", "reason": "front-matter-unreadable-user", "codex_home": null, "home_relative": null }
+}

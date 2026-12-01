@@ -1,6 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { codexAgentDefinitionPaths } = require('./identity');
+const { parseAgentFrontmatter } = require('../shared/agent-frontmatter');
 
 async function readSessionName(sessionId, claudeHome, fileSystem = fs) {
   const directory = path.join(claudeHome, 'sessions');
@@ -137,22 +138,20 @@ async function findLiveSessionIdByPid(pid, claudeHome) {
   return sessions?.find((session) => session.pid === pid)?.session_id || null;
 }
 
-async function readAgentDefinition(filePath, fileSystem = fs) {
+async function readAgentDefinitionResult(filePath, fileSystem = fs, parseOptions = {}) {
   let content;
   try {
     content = await fileSystem.readFile(filePath, 'utf8');
-  } catch {
-    return null;
+  } catch (error) {
+    return { status: error.code === 'ENOENT' || error.code === 'ENOTDIR' ? 'missing' : 'unreadable', values: null };
   }
-  const frontmatter = content.match(/^---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  if (!frontmatter) return null;
+  const values = parseAgentFrontmatter(content, parseOptions);
+  return values ? { status: 'ok', values } : { status: 'invalid', values: null };
+}
 
-  const values = Object.create(null);
-  for (const line of frontmatter[1].split(/\r?\n/)) {
-    const match = line.match(/^\s*(model|effort|codex_model|codex_reasoning_effort)\s*:\s*(.*?)\s*$/);
-    if (match) values[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2');
-  }
-  return values;
+async function readAgentDefinition(filePath, fileSystem = fs) {
+  const result = await readAgentDefinitionResult(filePath, fileSystem);
+  return result.status === 'ok' ? result.values : null;
 }
 
 function safeDefinitionName(value) {
@@ -195,6 +194,7 @@ module.exports = {
   listLiveSessionFiles,
   findLiveSessionIdByPid,
   readAgentDefinition,
+  readAgentDefinitionResult,
   claudeAgentDefinition,
   codexAgentDefinition,
 };

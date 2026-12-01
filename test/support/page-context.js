@@ -117,7 +117,11 @@ function pageContext(html, sandbox = {}) {
     throw new Error(`画面で宣言されていない名前をサンドボックスに指定しています: ${unknownNames.join(', ')}`);
   }
 
-  return vm.createContext(sandbox);
+  return vm.createContext({
+    ...(names.has('routingAvailability') ? { routingAvailability: { agents: true, review: true } } : {}),
+    ...(names.has('renderAccounts') ? { renderAccounts() {} } : {}),
+    ...sandbox,
+  });
 }
 
 function displayPageContext(html, sandbox = {}) {

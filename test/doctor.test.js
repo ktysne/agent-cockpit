@@ -627,6 +627,7 @@ test('Codex の配布先にだけ写しがあり checkout が見つからなく�
     const f = await fixture(t);
     const skill = home !== 'codex-subagent' ? path.join(f.homes[home], 'skills/cross-review/SKILL.md')
       : path.join(f.userHome, '.codex-subagent/skills/cross-review/SKILL.md');
+    if (home === 'codex-subagent') await write(path.join(f.userHome, '.codex-subagent/auth.json'), '{}');
     await write(skill, 'installed');
     const { report } = await run(f.options);
     assert.deepEqual(report.items.filter(item => item.category === 'copies').map(item => [item.id, item.result]),

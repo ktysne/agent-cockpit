@@ -5,6 +5,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { main } = require('../src/client/apply');
+const { observeCheckouts } = require('../src/client/checkouts');
 
 const { temporaryDirectory } = require('./support/temp');
 
@@ -191,3 +192,33 @@ test('.agents にだけ cross-review があると checkout 不明の導入済み
   const item = result.report.checkouts.find(item => item.tool === 'ai-cross-review');
   assert.equal(item.status, 'not-found');
 });
+
+test('認証ファイルのある Codex ホームに cross-review があれば導入済みとして報告する', async t => {
+  const f = await fixture(t);
+  const codexHome = path.join(f.options.userHome, '.codex-secondary');
+  await write(path.join(codexHome, 'config.toml'), '');
+  await write(path.join(codexHome, 'skills/cross-review/SKILL.md'), 'review');
+  const result = await run(f, ['--check']);
+  const item = result.report.checkouts.find(item => item.tool === 'ai-cross-review');
+  assert.equal(item.status, 'not-found');
+});
+
+test('認証情報の無い .codex* ディレクトリの cross-review は導入済みと扱わない', async t => {
+  const f = await fixture(t);
+  await write(path.join(f.options.userHome, '.codex-empty/skills/cross-review/SKILL.md'), 'review');
+  const result = await run(f, ['--check']);
+  assert.equal(result.report.checkouts.some(item => item.tool === 'ai-cross-review'), false);
+});
+
+for (const home of ['.codex', '.codex-subagent']) {
+  test(`認証情報が無くても ${home} のスキルの写しから導入を検出する`, async t => {
+    const { directory } = temporaryDirectory(t, 'codex-review-copy-fixture-');
+    const root = path.join(directory, 'cockpit');
+    const userHome = path.join(directory, 'home');
+    await fs.mkdir(root, { recursive: true });
+    await write(path.join(userHome, home, 'skills/cross-review/SKILL.md'), 'review');
+    const checkouts = await observeCheckouts({ root, userHome, cwd: root, bridgeInstalled: false,
+      homes: { claude: path.join(userHome, '.claude'), codex: path.join(userHome, '.codex') } });
+    assert.ok(checkouts.some(item => item.tool === 'ai-cross-review'));
+  });
+}

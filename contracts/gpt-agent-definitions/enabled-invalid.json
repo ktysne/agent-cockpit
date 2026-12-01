@@ -1,0 +1,5 @@
+{
+  "description": "true と false 以外の codex_enabled 値を不正として返す。",
+  "definition": "---\nname: contract-case\ndescription: 契約ケース\ncodex_home: ~/.codex-subagent\ncodex_enabled: yes\ncodex_model: model-contract\ncodex_reasoning_effort: low\ncodex_sandbox: workspace-write\n---\n\n定義本文。\n",
+  "expected": { "status": "invalid", "reason": "bad-enabled", "codex_home": "~/.codex-subagent", "home_relative": ".codex-subagent" }
+}

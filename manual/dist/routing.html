@@ -130,9 +130,10 @@
   変えた設定は、次に起動する対象の窓口と、次に始めるクロスレビューから効きます。</p>
 
   <h2 id="routing-choices">選べる経路</h2>
-  <p>サブエージェントとクロスレビューのそれぞれに、<span class="ui">既定</span>、<span class="ui">Codex</span>、<span class="ui">Claude</span> の 3 つから 1 つを選びます。
-  押したボタンがすぐ保存され、選んでいるボタンが色付きで出ます。</p>
-  <figure class="guide-map" id="routing-both-map" data-guide-map><div class="gm-stage"><div class="gm-image" data-zoom-width="1636"><div class="gm-segment" style="flex-grow:1636;aspect-ratio:1636/64"><div class="gm-clip"><img src="img/routing-settings/both.png" width="818" height="32" alt="経路の設定。左にサブエージェントの段、右にクロスレビューの段があり、それぞれ、既定、Codex、Claude の 3 つのボタンが並ぶ。どちらも既定が選ばれている" loading="lazy" decoding="async"></div><a class="gm-badge gm-place-left" data-gm="1" href="#routing-both-map-1" style="left:0%;top:50%" aria-label="1. サブエージェント">1</a><a class="gm-badge gm-place-top" data-gm="2" href="#routing-both-map-2" style="left:43.888%;top:0%" aria-label="2. クロスレビュー">2</a><a class="gm-badge gm-place-bottom" data-gm="3" href="#routing-both-map-3" style="left:13.142%;top:96.875%" aria-label="3. 選んでいるボタン">3</a></div></div></div><ol class="gm-list"><li id="routing-both-map-1" data-gm="1"><span class="gm-num" aria-hidden="true">1</span><div class="gm-body"><b><span class="ui">サブエージェント</span></b>：サブエージェントを、どの経路で動かすかを選びます。</div></li><li id="routing-both-map-2" data-gm="2"><span class="gm-num" aria-hidden="true">2</span><div class="gm-body"><b><span class="ui">クロスレビュー</span></b>：クロスレビューのレビュアーを、どの経路で動かすかを選びます。</div></li><li id="routing-both-map-3" data-gm="3"><span class="gm-num" aria-hidden="true">3</span><div class="gm-body"><b>選んでいるボタン</b>：いま効いている経路です。色が付いて出ます。</div></li></ol></figure>
+  <p>サブエージェントとクロスレビューの段は、Claude と Codex の両方を使えるときに表示されます。
+  表示された段では、<span class="ui">既定</span>、<span class="ui">Codex</span>、<span class="ui">Claude</span> の 3 つから 1 つを選びます。
+  押した値はすぐ保存され、選択中の値が色付きで出ます。</p>
+  <figure class="guide-map" id="routing-both-map" data-guide-map><div class="gm-stage"><div class="gm-image" data-zoom-width="1636"><div class="gm-segment" style="flex-grow:1636;aspect-ratio:1636/64"><div class="gm-clip"><img src="img/routing-settings/both.png" width="818" height="32" alt="経路の設定。左にサブエージェントの段、右にクロスレビューの段があり、それぞれ、既定、Codex、Claude の 3 つのボタンが並ぶ。どちらも既定が選ばれている" loading="lazy" decoding="async"></div><a class="gm-badge gm-place-left" data-gm="1" href="#routing-both-map-1" style="left:0%;top:50%" aria-label="1. サブエージェント">1</a><a class="gm-badge gm-place-top" data-gm="2" href="#routing-both-map-2" style="left:43.888%;top:0%" aria-label="2. クロスレビュー">2</a><a class="gm-badge gm-place-bottom" data-gm="3" href="#routing-both-map-3" style="left:13.142%;top:96.875%" aria-label="3. 選択中のボタン">3</a></div></div></div><ol class="gm-list"><li id="routing-both-map-1" data-gm="1"><span class="gm-num" aria-hidden="true">1</span><div class="gm-body"><b><span class="ui">サブエージェント</span></b>：サブエージェントを、どの経路で動かすかを選びます。</div></li><li id="routing-both-map-2" data-gm="2"><span class="gm-num" aria-hidden="true">2</span><div class="gm-body"><b><span class="ui">クロスレビュー</span></b>：クロスレビューのレビュアーを、どの経路で動かすかを選びます。</div></li><li id="routing-both-map-3" data-gm="3"><span class="gm-num" aria-hidden="true">3</span><div class="gm-body"><b>選択中のボタン</b>：開発者が選んだ経路です。色が付いて出ます。</div></li></ol></figure>
   <p>経路の意味は、サブエージェントとクロスレビューで少し違います。</p>
   <ul>
     <li><span class="ui">既定</span>：経路を指定しません。bridge の窓口にもクロスレビューにも、何も伝えず、止めもしません。選び直さなければ、この状態です</li>
@@ -157,26 +158,29 @@
   </details>
 
   <h2 id="routing-visible">欄が出る条件</h2>
-  <p>経路の設定の欄は、連携ツールを入れているときだけ出ます。
-  段ごとに条件が違います。</p>
+  <p>経路の設定の段は、連携ツールがあり、その段で Claude と Codex の両方を使えるときに表示されます。
+  連携ツールの導入状態に加え、設定の「アカウント」で無効にした認証ホームも判定します(<a href="settings.html#settings-accounts">アカウント</a>)。</p>
   <ul>
     <li><span class="ui">サブエージェント</span> の段：claude-codex-bridge を入れているときです。Claude のホーム(環境変数 <code>CLAUDE_CONFIG_DIR</code>、無ければ <code>~/.claude</code>)か <code>~/.claude</code> の <code>tools/</code> に、<code>codex-agent.sh</code> があれば入っているとみなします</li>
     <li><span class="ui">クロスレビュー</span> の段：ai-cross-review を入れたリポジトリを、画面が知っているときです。動いているセッションの作業ディレクトリか、PR を登録したセッションの作業ディレクトリのどれかで、作業ツリーのルートに <code>tools/cross-review.js</code> があれば出ます</li>
   </ul>
-  <p>片方だけのときは、その段だけが出ます。
-  どちらも無いときは、欄ごと出ません。
-  連携ツールを入れても外しても、画面を開き直さなくても、遅くとも 1 分ほどで欄が出入りします。</p>
+  <p>片方の連携ツールだけがあるときは、その段だけが候補になります。
+  ただし、その段で使える側が 1 つだけなら段は表示せず、残った側で動かします。
+  アカウントを再び有効にして両側を使えるようにすると、保存していた選択値に戻ります。
+  連携ツールの導入状態とアカウントの状態は、画面を開いたままでも遅くとも 1 分ほどで反映されます。</p>
   <figure class="guide-map" id="routing-agents-only-map" data-guide-map><div class="gm-stage"><div class="gm-image" data-zoom-width="1636"><div class="gm-segment" style="flex-grow:1636;aspect-ratio:1636/64"><div class="gm-clip"><img src="img/routing-agents-only/agents.png" width="818" height="32" alt="サブエージェントの段だけが出た経路の設定。クロスレビューの段は無い" loading="lazy" decoding="async"></div><a class="gm-badge gm-place-top" data-gm="1" href="#routing-agents-only-map-1" style="left:13.967%;top:0%" aria-label="1. サブエージェント の段だけ">1</a></div></div></div><ol class="gm-list"><li id="routing-agents-only-map-1" data-gm="1"><span class="gm-num" aria-hidden="true">1</span><div class="gm-body"><b><span class="ui">サブエージェント</span> の段だけ</b>：claude-codex-bridge だけを入れているときの表示です。クロスレビューの段は出ません。</div></li></ol></figure>
   <p>連携ツールが無くても、Agent Cockpit はエラーも警告も出さずに動きます(<a href="start.html#start-integrations">連携ツールの有無で変わる表示</a>)。</p>
 
   <h2 id="routing-timing">効く時点</h2>
-  <p>経路の設定は、ボタンを押した時点で常駐サーバーの <code>routing.json</code> に保存されます。
+  <p>ボタンを押すと選択値を常駐サーバーに保存し、使えるアカウントに合わせて実効値を決めます。
+  フックと ai-cross-review が読む <code>routing.json</code> には実効値を保存します。選択値は cockpit の内部ファイル <code>routing-choice.json</code> に保存します。
   保存できなかったときは、<span class="ui">経路の設定を保存できませんでした。</span> と出て、ボタンは元の選択のままです。</p>
   <p>変えた設定は、次のものから効きます。</p>
   <ul>
     <li>bridge の窓口：設定を変えた後に Claude セッションが起動するものから。稼働中の窓口は、止めも、切り替えもしません</li>
     <li>クロスレビュー：設定を変えた後に始めるレビューから</li>
   </ul>
+  <p>bridge の定義がすべて Codex を停止している場合、定義が Codex を起動しないため、選択値と実効値は変えません。定義を読めない場合も、経路を暗黙に変えません。</p>
   <details class="more">
     <summary>サブエージェントの経路の記録の詳細</summary>
     <ul>

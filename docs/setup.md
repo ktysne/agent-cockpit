@@ -313,6 +313,9 @@ PR は、セッションが Bash または PowerShell ツールで `gh pr create
 
 [claude-codex-bridge](https://github.com/ktysne/claude-codex-bridge) を、そのドキュメントに従って導入しておきます。agent-cockpit は、Claude のホーム(`CLAUDE_CONFIG_DIR`、無ければ `~/.claude`)か `~/.claude` のどちらかに `tools/codex-agent.sh` があることで、bridge が導入済みだと判断します。
 bridge は `CLAUDE_CONFIG_DIR` にかかわらず `~/.claude/tools/` に置く作りなので、`CLAUDE_CONFIG_DIR` を別の場所に設定していても検出できます。
+アカウント欄には Claude のホームと、ユーザーホーム直下で `auth.json` または `config.toml` がある `.codex*` ディレクトリを表示します。
+`CODEX_HOME` で選んだ既定ホームも同じ条件で検出します。
+認証ファイルの中身は読みません。
 
 ### agent-cockpit 側の設定
 
@@ -334,6 +337,13 @@ bridge は `CLAUDE_CONFIG_DIR` にかかわらず `~/.claude/tools/` に置く�
 
 `route.js` は同期フックです。`impl-hard`、`impl-standard`、`impl-light`、`codex-subagent` の開始時は「サブエージェント」の経路を、`codex-review` の開始時は「クロスレビュー」の経路を `AGENT_COCKPIT_HOME` の `route-agents/` に記録します。
 経路が「Codex」か「Claude」なら対象の窓口へ伝え、「既定」なら記録だけを行います。
+設定画面の「アカウント」では、検出した Claude と Codex のホームごとに使用を切り替えられます。
+無効にした Codex ホームを使う段は Claude へ、Claude を無効にした段は Codex へ実効経路を切り替えます。
+Claude のホームと同じ段で使う Codex ホームは両方を無効にできず、保存済み設定で両方が無効な段は Claude で動きます。
+bridge の定義で GPT 側を停止した段は、Claude のホームを無効にしていてもラッパーが Codex を起動しないため Claude 側で処理します。
+片方だけを使える段では 3 択を出さず、使える側で動かします。
+どちらも使える段だけ「既定」「Codex」「Claude」を選べます。
+切り替えは次に起動するものから効き、稼働中の窓口は変えません。
 既定で始めたサブエージェントは、設定を後から変えて再開しても、Codex の起動や待機を拒否されません。
 Claude の経路を記録した窓口が `codex-agent.sh` を呼ぶと、`PreToolUse` で止めます。
 経路は起動時に決まり、稼働中のサブエージェントは設定を変えても切り替わりません。
@@ -345,9 +355,10 @@ bridge を外したときは、`codex-agent.sh` が無いので `route.js` は�
 
 ### 確認
 
-1. 新しいセッションを開き、ダッシュボードを再読み込みします。上部の「経路の設定」に、サブエージェントの段(既定、Codex、Claude)が出れば、bridge が検出されています。出ないときは、`codex-agent.sh` が `~/.claude/tools/` か `CLAUDE_CONFIG_DIR` の `tools/` にあるかを確かめます。
-2. 「サブエージェント」の経路を「Claude」にしてから、セッションで bridge の窓口を起動させます。窓口が動いている間に、その行に「経路: Claude」の札が出て、`AGENT_COCKPIT_HOME`(既定は `~/.agent-cockpit`)の `route-agents/` に記録のファイルができれば成功です。窓口(`impl-light` など)は `再委譲: impl-light-claude` と、`開発者の指定(agent-cockpit の経路設定):` で始まる拒否の文言を報告します。`codex-review` は「クロスレビュー」の経路に従います。違う報告になったときは [ktysne/claude-codex-bridge#129](https://github.com/ktysne/claude-codex-bridge/issues/129) を見てください。
-3. 確かめ終わったら、経路を元の値に戻します。
+1. 新しいセッションを開き、ダッシュボードを再読み込みします。「設定」の「アカウント」に Claude と Codex のホームが出ることを確かめます。Codex はユーザーホーム直下の `.codex*` と既定ホームから、`auth.json` または `config.toml` の有無で検出し、ファイルの中身は読みません。
+2. bridge が検出され、Claude と段が使う Codex のアカウントが両方オンで、段の定義が GPT 側をすべて停止していないと、上部の「経路の設定」にサブエージェントの 3 択が出ます。出ないときは `codex-agent.sh` の場所、定義、アカウント欄で無効にしたホームを確かめます。
+3. 「サブエージェント」の経路を「Claude」にしてから、セッションで bridge の窓口を起動させます。窓口が動いている間に、その行に「経路: Claude」の札が出て、`AGENT_COCKPIT_HOME`(既定は `~/.agent-cockpit`)の `route-agents/` に記録のファイルができれば成功です。窓口(`impl-light` など)は `再委譲: impl-light-claude` と、`開発者の指定(agent-cockpit の経路設定):` で始まる拒否の文言を報告します。`codex-review` は「クロスレビュー」の経路に従います。違う報告になったときは [ktysne/claude-codex-bridge#129](https://github.com/ktysne/claude-codex-bridge/issues/129) を見てください。
+4. 確かめ終わったら、経路を元の値に戻します。
 
 ## パターン D: + ai-cross-review
 
@@ -365,7 +376,7 @@ agent-cockpit 側で追加するフックや登録はありません。次の点
 
 ### 確認
 
-1. ai-cross-review を入れたリポジトリでセッションを開き、ダッシュボードを再読み込みします。「経路の設定」にクロスレビューの段が出れば、検出されています。出ないときは、うまくいかないときの `~/.claude/sessions/*.json` の項を確かめます。
+1. ai-cross-review を入れたリポジトリでセッションを開き、ダッシュボードを再読み込みします。Claude と `codex-review` 定義が使う Codex アカウントが両方オンで、その定義が GPT 側を停止していないとき、「経路の設定」にクロスレビューの段が出ます。出ないときは、定義とアカウント欄の状態、うまくいかないときの `~/.claude/sessions/*.json` の項を確かめます。
 2. クロスレビューの段で「Codex」を選び、そのリポジトリで次を実行します。`codex` が返れば成功です。確かめ終わったら、元の値に戻します。`route` を使えない古いバージョンのときは、ai-cross-review の導入手順の[「更新するとき」](https://github.com/ktysne/ai-cross-review/blob/main/docs/setup.md#更新するとき)に従って更新します。
 
    ```bash

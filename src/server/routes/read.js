@@ -12,7 +12,7 @@ const UI_VERSION_CHECK_INTERVAL_MS = 5_000;
 const INTEGRATION_CHECK_INTERVAL_MS = 10_000;
 
 function createReadRoutes(ctx) {
-  const { state, away, routing, dev, claudeHome, userHome, pullRequestTracker, codexAgentScriptExists, crossReviewToolExists, webPath, perf } = ctx;
+  const { state, away, routing, accountRouting, dev, claudeHome, userHome, pullRequestTracker, codexAgentScriptExists, crossReviewToolExists, webPath, perf } = ctx;
   let uiTemplate = ctx.uiTemplate || null;
   const templateVersion = content => crypto.createHash('sha256').update(content).digest('hex').slice(0, 16);
   let uiVersion = uiTemplate ? templateVersion(uiTemplate) : null;
@@ -112,6 +112,10 @@ function createReadRoutes(ctx) {
       }
     }
     integrations = { codexAgent, crossReview };
+    // 実効値の書き込みに失敗しても、状態の配信は止めない。次の確認で計算し直す。
+    await accountRouting.refresh().catch((error) => {
+      void ctx.diagnostics?.record('warn', 'server', 'accounts.refresh.failed', { code: error?.code || 'unknown' });
+    });
     return integrations;
   }, INTEGRATION_CHECK_INTERVAL_MS);
 
@@ -122,7 +126,7 @@ function createReadRoutes(ctx) {
 
   function fingerprint() {
     return JSON.stringify([state.version, pullRequestTracker?.inFlightSignature?.() || '',
-      away.snapshot(), routing.snapshot(), state.persistenceStatus?.(), ctx.updateChecker?.snapshot() || null, ctx.doctorSnapshot(), uiVersion, installed, restartRequired(), ctx.restartAvailable(), integrations, ctx.getSourceState()]);
+      away.snapshot(), routing.snapshot(), accountRouting.snapshot(), accountRouting.routeAvailability(), state.persistenceStatus?.(), ctx.updateChecker?.snapshot() || null, ctx.doctorSnapshot(), uiVersion, installed, restartRequired(), ctx.restartAvailable(), integrations, ctx.getSourceState()]);
   }
 
   function generateState(now) {
@@ -150,7 +154,8 @@ function createReadRoutes(ctx) {
       runtime: { version: ctx.getRuntime().version, commit: ctx.getRuntime().commit,
         sourceState: ctx.getSourceState(), startedAt: ctx.getRuntime().startedAt },
       away: awayState, persistence: state.persistenceStatus?.(), update: ctx.updateChecker?.snapshot() || null, doctor: ctx.doctorSnapshot(), appVersion: ctx.appVersion,
-      routing: routing.snapshot(), integrations, uiVersion, installed, restartRequired: restartRequired(), restartAvailable: ctx.restartAvailable() }), fingerprint: fingerprint(),
+      routing: routing.snapshot(), routingAvailability: accountRouting.routeAvailability(), accounts: accountRouting.snapshot(),
+      integrations, uiVersion, installed, restartRequired: restartRequired(), restartAvailable: ctx.restartAvailable() }), fingerprint: fingerprint(),
       expiresAt: Math.min(deadline.at, now + STATE_CACHE_MAX_AGE_MS) };
   }
 

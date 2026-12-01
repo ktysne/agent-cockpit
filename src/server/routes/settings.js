@@ -3,7 +3,7 @@ const { isValidRouteUpdate } = require('../routing');
 const { normalizeExternalUrl } = require('../request-validation');
 
 function createSettingsRoutes(ctx) {
-  const { state, away, routing, answerDelivery, openExternalUrl, updateChecker } = ctx;
+  const { state, away, routing, accountRouting, answerDelivery, openExternalUrl, updateChecker } = ctx;
 
   function handleAwayState({ response }) {
     jsonResponse(response, 200, { ...away.snapshot(), importAppTasks: state.getDisplayPreferences().importAppTasks });
@@ -30,10 +30,36 @@ function createSettingsRoutes(ctx) {
       return;
     }
     try {
-      const snapshot = await routing.set(body.key, body.value);
+      const snapshot = await accountRouting.setRoute(body.key, body.value);
       state.touch?.();
       jsonResponse(response, 200, snapshot);
     } catch (error) {
+      if (error.statusCode === 409) {
+        jsonResponse(response, 409, { error: 'routing-unavailable' });
+        return;
+      }
+      request?.setDiagnosticError?.(error);
+      jsonResponse(response, 500, { error: 'Internal Server Error' });
+    }
+  }
+
+  async function handleAccounts({ request, response, body }) {
+    try {
+      await accountRouting.setAccount(body);
+      state.touch?.();
+      jsonResponse(response, 200, {
+        accounts: accountRouting.snapshot(),
+        routing: routing.snapshot(),
+        routingAvailability: accountRouting.routeAvailability(),
+      });
+    } catch (error) {
+      if (error.statusCode) {
+        const code = error.statusCode === 409
+          ? error.reason === 'last-route' ? 'last-route' : 'account-not-detected'
+          : 'invalid-account-update';
+        jsonResponse(response, error.statusCode, { error: code });
+        return;
+      }
       request?.setDiagnosticError?.(error);
       jsonResponse(response, 500, { error: 'Internal Server Error' });
     }
@@ -80,7 +106,7 @@ function createSettingsRoutes(ctx) {
     }
   }
 
-  return { handleAwayState, handleAway, handleRouting, handleOpenUrl, handleUpdateCheck, handlePersistenceRetry };
+  return { handleAwayState, handleAway, handleRouting, handleAccounts, handleOpenUrl, handleUpdateCheck, handlePersistenceRetry };
 }
 
 module.exports = { createSettingsRoutes };

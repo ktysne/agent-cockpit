@@ -1,0 +1,5 @@
+{
+  "description": "CRLF 行末の定義を読み取る。",
+  "definition": "---\r\nname: contract-case\r\ndescription: 契約ケース\r\ncodex_home: ~/.codex-subagent\r\ncodex_model: model-contract\r\ncodex_reasoning_effort: low\r\ncodex_sandbox: workspace-write\r\n---\r\n\r\n定義本文。\r\n",
+  "expected": { "status": "ok", "reason": null, "codex_home": "~/.codex-subagent", "home_relative": ".codex-subagent" }
+}

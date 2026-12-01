@@ -40,6 +40,8 @@
 | `browser/` | タスクトレイがダッシュボードを Edge のアプリのウィンドウで開くときのプロファイル(`--user-data-dir`) |
 | `agent-cockpit.ico` | ショートカットのアイコン。`src/tray/install-shortcut.ps1` がタスクトレイのスクリプトから書き出す |
 | `routing.json` | 経路の設定。不在、破損、無効な値は既定値で開始し、その他の読み取りエラーは数回再試行しても読めなければ起動を失敗させる |
+| `routing-choice.json` | 開発者が選んだ経路。無いときは起動時の `routing.json` を選択値として引き継ぐ |
+| `accounts.json` | 無効にした認証ホーム。不在、破損、形式不正はすべてのアカウントを有効として読む |
 | `route-agents/*.json` | サブエージェント開始時の経路記録。24 時間使われていない記録は次の開始時に削除する |
 
 ## 起動と寿命
@@ -364,7 +366,7 @@ Windows のルート相対パスは `\` で始め、相対パスは実行環境�
 - 表示設定 `display.idleHideMinutes` は更新の無いセッションを隠すまでの時間で、既定は 10 分、範囲は 5〜1440 分の整数とする。保存値が範囲外または整数でなければ読み込み時に 10 分へ戻し、書き込み時は拒む。
 - 表示設定 `display.ghConcurrencyLimit` は GitHub CLI を同時に起動する上限数で、既定は 8、範囲は 1〜32 の整数とする。保存値が範囲外または整数でなければ読み込み時に 8 へ戻し、書き込み時は拒む。
 - 表示設定 `display.awayAnswerWaitMinutes` は離席中の質問への回答を待つ時間で、既定は 3 分、範囲は 1〜30 分の整数とする。保存値が範囲外または整数でなければ読み込み時に 3 分へ戻し、書き込み時は拒む。
-- `GET /api/state` は `{version, generatedAt, display, sessions, pullRequests, sinceSeen, away, persistence, update, doctor, appVersion, runtime, routing, integrations, uiVersion, installed, restartRequired, restartAvailable}` を返す。`update` と `appVersion` は「更新の確認」の節に記す。`uiVersion` は配信する HTML テンプレートのバイト列の SHA-256 先頭 16 桁で、秘密値と版の埋め込み前に計算する。
+- `GET /api/state` は `{version, generatedAt, display, sessions, pullRequests, sinceSeen, away, persistence, update, doctor, appVersion, runtime, routing, routingAvailability, accounts, integrations, uiVersion, installed, restartRequired, restartAvailable}` を返す。`routing` は実効値、`routingAvailability` は各段で 3 択を表示できるか、`accounts` は検出したアカウントと無効化後に見つからなくなったホームを表す。`update` と `appVersion` は「更新の確認」の節に記す。`uiVersion` は配信する HTML テンプレートのバイト列の SHA-256 先頭 16 桁で、秘密値と版の埋め込み前に計算する。
   本番では起動時に listen の前に HTML を読み、そのテンプレートと版を再起動まで固定する。
   起動時に読めなかった場合、`GET /` は読み込みに失敗している間 500 を返し、最初の成功時に固定する。
   `GET /` は固定したテンプレートへ秘密値と版を埋め込み、ディスクを読み直さない。
@@ -379,7 +381,7 @@ Windows のルート相対パスは `\` で始め、相対パスは実行環境�
   状態不明のセッションには、推定済みなら `estimate`、一覧から外したなら `hidden: true` と `hiddenAt` を含める。`GET /api/away` は離席中だけを返す。`GET /api/tray` はトレイ用に `{permissionKeys, decisionKeys, awayEnabled}` を返し、PR や「前回見てから」の情報を計算しない。`version` は画面に出す状態が変わるたびに 1 増える。画面は 2 秒ごとに状態を取得する。
 `POST /api/update/check` は今すぐのバージョンの確認で、「更新の確認」の節に記す。
 - `GET /api/state` は計算済みの JSON 本文を、状態の指紋と有効期限が変わらない間だけ使い回す。
-  指紋は `state.version`、PR の取得中の鍵の署名、整理後の離席状態、経路設定、更新確認の結果、画面の版、配置済みの状態、再起動待ちの判定、連携ツールの検出結果、ソースの状態から作る。
+  指紋は `state.version`、PR の取得中の鍵の署名、整理後の離席状態、経路設定、アカウント一覧と 3 択の表示可否、更新確認の結果、画面の版、配置済みの状態、再起動待ちの判定、連携ツールの検出結果、ソースの状態から作る。
   配置済みの HTML、パッケージのバージョン、コミットは 5 秒、連携ツールは 10 秒を確認期限とし、状態の版が変わった場合も確認し直す。
   同時に要求が来たときは実行中の外部確認を共有する。確認中に版が変わっても待ち直さず、次の取得で確認し直す。イベントが続く間も応答を止めないためである。
   外部確認と離席期間の整理を済ませてから本文を同期で生成し、初回表示による既読時刻の初期化を含め、生成後の版で指紋を確定する。
@@ -987,11 +989,25 @@ MCP が渡す `ppid` と `CLAUDE_CODE_SESSION_ID` のうち、常駐サーバー
 
 ## 経路の設定
 
-`routing.json` に `{agents, review}` を保存し、値は `default`、`codex`、`claude` のいずれかとする。欠落、破損、無効な値の場合は両方を `default` として読む。読み取りエラーは数回読み直し、それでも読めなければ常駐サーバーの起動を失敗させる。
-書き込みは `POST /api/routing` だけで受け付け、画面用秘密値と `validRequiredUiOrigin` を照合する。
+`routing.json` は `{agents, review}` の実効値を保持し、値は `default`、`codex`、`claude` のいずれかとする。欠落、破損、無効な値の場合は両方を `default` として読む。読み取りエラーは数回読み直し、それでも読めなければ常駐サーバーの起動を失敗させる。
+開発者が選んだ値は同じ形式で `routing-choice.json` に保存し、このファイルが無い初回は `routing.json` の値を引き継ぐ。
+`accounts.json` は `{disabled: {claude: [ID...], codex: [ID...]}}` を保存し、新しいアカウントは有効として扱う。無効にしたホームが検出されなくなっても一覧に残し、再有効化すると記録から消す。
+書き込みは `POST /api/routing` と `POST /api/accounts` で受け付け、画面用秘密値と `validRequiredUiOrigin` を照合する。
 ファイルは `AtomicJsonWriter` が一時ファイルから rename して保存する。
 
-`GET /api/state` は現在の経路を返す。
+アカウントを切り替えたとき、経路を選んだとき、常駐サーバーが 60 秒ごとに定義を再読込したときに実効値を計算し直す。
+実効値が変わったときだけ `routing.json` を書き換える。
+Codex の使用ホームを無効にした段は Claude、Claude を無効にした段は Codex を実効値にする。
+Claude のホームと段が使う Codex ホームの両方を無効にする更新は `409` で拒否し、保存しない。
+判定の前に bridge 定義を読み直し、両方が無効な段とホームの組が増える更新だけを拒否する。既に残っている組は、ほかの更新を妨げない。
+アカウントの更新では、実効値を判定の後に反映する。受理した更新は変更後の設定で、拒否した更新は今の設定で計算する。変更後の設定では要らない `routing.json` の書き込みが失敗しても、ホームを有効に戻す更新を止めないためである。
+保存済みの設定や定義変更で両方が無効な段があれば、実効値は Claude にする。
+bridge 定義で Codex を停止した段は、Claude のホームが無効でもラッパーが Codex を起動しないため Claude 側で処理する。
+段の 3 択は、連携ツールが検出され、アカウント条件を満たし、段の bridge 定義がすべて Codex を停止していない場合に表示する。
+`POST /api/routing` は、アカウント条件を満たさない段、または段の bridge 定義がすべて Codex を停止している場合に `409` で拒否する。
+連携ツールが未検出でも、アカウント条件と bridge 定義の条件を満たせば選択値を保存する。
+
+`GET /api/state` は実効経路、各段の 3 択表示可否、アカウント一覧を返す。
 `event.js` は Claude セッションの `SubagentStart` のうち、bridge の窓口種別と `codex-review` だけを扱う。
 bridge の窓口種別では `agents`、`codex-review` では `review` の設定を `route` として送る。
 bridge があり、`route-agents/` に記録があれば記録値を優先する。
@@ -1015,6 +1031,8 @@ Codex または Claude が選ばれていれば、値に対応する文脈を `a
 同期フックは `routing.json` の読み取りエラーを数回再試行し、合計 200ms 未満で打ち切る。それでも読めなければ `SubagentStart` に応答せず、`route-agents/` に経路記録を作らない。
 `review` の値は ai-cross-review がレビューを回す直前に `node tools/cross-review.js route` で読む。
 `codex-review` は開始時の値を記録し、`default` では agent-cockpit から文脈を差し込まない。
+クロスレビューのアカウント判定は `codex-review` 定義が使うホームだけを見る。
+ai-cross-review の `--fix` は `codex-subagent` 定義を使い、`--no-codex-agent` は定義を経ない直接起動のため、この判定に含めない。
 
 サブエージェントの経路は claude-codex-bridge の `codex-agent.sh` があるときだけ意味を持つ。`GET /api/state` は Claude のホーム(`CLAUDE_CONFIG_DIR`、無ければ `~/.claude`)か `~/.claude` のどちらかに `tools/codex-agent.sh` があるかを `integrations.codexAgent` で返し、画面は無ければサブエージェントの段と経路の札を出さない。`route.js` も同じ場所を確かめ、無ければ `SubagentStart` で何も差し込まない。`~/.claude` も見るのは、bridge が `CLAUDE_CONFIG_DIR` を見ずに `~/.claude/tools/` へ置く作りだからである。
 クロスレビューの経路は ai-cross-review を使うリポジトリでだけ意味を持つ。`GET /api/state` は、稼働中のセッション(セッションファイルの `cwd`)と PR を登録したセッション(登録の記録の `cwd`)から worktree の根を探し、そのどれかに `tools/cross-review.js` があるかを `integrations.crossReview` で返す。セッションファイルが読めない環境でも、PR の登録があれば判定できる。判定は、各 `cwd` から親へ上って見つかる worktree の根に `tools/cross-review.js` があるかで行う。画面は偽ならクロスレビューの段を出さず、2 つの連携がどちらも無ければ経路の欄を出さない。

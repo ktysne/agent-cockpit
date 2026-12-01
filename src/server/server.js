@@ -7,6 +7,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { AwayState, DashboardState } = require('./state');
 const { RoutingState } = require('./routing');
+const { AccountRoutingState } = require('./account-routing');
 const { PerfMetrics } = require('./perf-metrics');
 const { AtomicJsonWriter, atomicWriteJson } = require('./json-storage');
 const { isGithubCredentialEnvironmentVariable } = require('./credential-environment');
@@ -40,6 +41,7 @@ const { version } = require('../../package.json');
 const MAX_BODY_BYTES = 64 * 1024;
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const SESSION_SCAN_INTERVAL_MS = 10_000;
+const ACCOUNT_REFRESH_INTERVAL_MS = 60_000;
 const INTERRUPT_TAIL_WAIT_MS = 2 * 60_000;
 
 async function defaultCodexAgentScriptExists(scriptPath) {
@@ -173,6 +175,7 @@ function createRequestHandler(options) {
     state,
     away,
     routing,
+    accountRouting,
     answerDelivery,
     dev,
     getServerInfo,
@@ -205,6 +208,7 @@ function createRequestHandler(options) {
     state,
     away,
     routing,
+    accountRouting,
     answerDelivery,
     dev,
     findSessionIdByPid,
@@ -227,7 +231,7 @@ function createRequestHandler(options) {
     handleEstimate, handleHiddenSessions, handleHiddenDecisions, handleHiddenPullRequests, handleRecordDeletions, handleClosedDecisions, handleClosedTasks,
     handleClosedAgents, handleSeen, handleDisplay, handleDecisionAnswer, handleLaunchRequest, handleWorktreeTerminal,
   } = createUiSessionRoutes(ctx);
-  const { handleAwayState, handleAway, handleRouting, handleOpenUrl, handleUpdateCheck, handlePersistenceRetry } = createSettingsRoutes(ctx);
+  const { handleAwayState, handleAway, handleRouting, handleAccounts, handleOpenUrl, handleUpdateCheck, handlePersistenceRetry } = createSettingsRoutes(ctx);
 
   const invalidSessionId = { valid: (params) => validSessionId(params[1]), status: 400, error: 'Invalid session id' };
   const unknownSessionId = { valid: (params) => isShortSessionId(params[1]), status: 404, error: 'Session not found' };
@@ -307,6 +311,7 @@ function createRequestHandler(options) {
     { method: 'POST', path: '/api/closed-agents', auth: 'ui', body: 'json', handler: handleClosedAgents },
     { method: 'POST', path: '/api/away', auth: 'ui-optional-origin', body: 'json', handler: handleAway },
     { method: 'POST', path: '/api/routing', auth: 'ui', body: 'json', handler: handleRouting },
+    { method: 'POST', path: '/api/accounts', auth: 'ui', body: 'json', handler: handleAccounts },
     { method: 'POST', path: '/api/open-url', auth: 'ui', body: 'json', handler: handleOpenUrl },
     { method: 'GET', path: '/api/doctor', auth: 'none', body: 'none', handler: ({ response }) => {
       jsonResponse(response, 200, ctx.doctorChecker?.details() || null);
@@ -476,6 +481,8 @@ async function startServer(options = {}) {
   let state;
   let away;
   let routing;
+  let accountRouting;
+  let diagnostics = null;
   try {
     state = options.state || await DashboardState.load(homeDir, {
       writer: storageWriter,
@@ -491,13 +498,26 @@ async function startServer(options = {}) {
       fileSystem: storageFileSystem,
       readRetryOptions: options.storageOptions?.readRetryOptions,
     });
+    accountRouting = options.accountRouting || await AccountRoutingState.load({
+      homeDir,
+      userHome: options.userHome,
+      claudeHome,
+      codexHome,
+      environment: options.environment,
+      writer: storageWriter,
+      record: code => diagnostics?.record('warn', 'server', 'accounts.rollback.failed', { code }),
+      routing,
+      fileSystem: options.storageOptions?.fileSystem || fs,
+      discoveryFileSystem: options.accountOptions?.discoveryFileSystem,
+      readRetryOptions: options.storageOptions?.readRetryOptions,
+    });
   } catch (error) {
     if (error.storageFileName) {
       await logLine(homeDir, `${error.storageFileName} ${error.storageOperation} failed (${error.code || 'UNKNOWN'})`);
     }
     throw error;
   }
-  const diagnostics = new Diagnostics({ ...options.diagnosticsOptions, homeDir, userHome: options.userHome,
+  diagnostics = new Diagnostics({ ...options.diagnosticsOptions, homeDir, userHome: options.userHome,
     getLevel: () => state.getDisplayPreferences?.()?.diagnosticsLevel || 'info' });
   state.diagnostics = diagnostics;
   const doctorChecker = options.doctorCheck ? new DoctorChecker({ ...options.doctorCheck, homeDir }) : null;
@@ -763,6 +783,7 @@ async function startServer(options = {}) {
     state,
     away,
     routing,
+    accountRouting,
     answerDelivery,
     pullRequestTracker,
     pullRequestMergeManager,
@@ -866,6 +887,12 @@ async function startServer(options = {}) {
   notificationTimer.unref();
   const sessionScanTimer = setInterval(() => { refreshSessionFiles().catch(() => {}); }, SESSION_SCAN_INTERVAL_MS);
   sessionScanTimer.unref();
+  const accountRefreshTimer = setInterval(() => {
+    accountRouting.refresh().catch((error) => {
+      void diagnostics.record('warn', 'server', 'accounts.refresh.failed', { code: error?.code || 'unknown' });
+    });
+  }, options.accountRefreshIntervalMs ?? ACCOUNT_REFRESH_INTERVAL_MS);
+  accountRefreshTimer.unref();
 
   const idleTimer = setInterval(async () => {
     if (Date.now() - lastRequestAt < IDLE_TIMEOUT_MS) return;
@@ -884,6 +911,7 @@ async function startServer(options = {}) {
       perf.close();
       clearInterval(idleTimer);
       clearInterval(sessionScanTimer);
+      clearInterval(accountRefreshTimer);
       clearInterval(notificationTimer);
       await sessionScanPromise?.catch(() => {});
       for (const timer of notificationTimers.values()) clearTimeout(timer);

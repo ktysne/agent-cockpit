@@ -5,12 +5,11 @@ const { ROUTE_VALUES, readRoutingSync } = require('../server/routing');
 const { isPullRequestShellTool } = require('../server/pull-request-utils');
 const { commandInvocationDetails: codexAgentInvocationDetails, commandInvocations: codexAgentInvocations } = require('../shared/shell-commands');
 const { atomicWriteJsonSync } = require('../server/json-storage');
+const { AGENTS_ROUTE_AGENT_TYPES, REVIEW_ROUTE_AGENT_TYPES } = require('../shared/route-agent-types');
 
 const ROUTE_RECORD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const CLAUDE_ROUTE_CONTEXT = '開発者の指定(agent-cockpit の経路設定): この作業は Claude で行い、codex-agent.sh を呼ばない';
 const CODEX_ROUTE_CONTEXT = '開発者の指定(agent-cockpit の経路設定): この作業は Codex(codex-agent.sh 経由の委譲)で行う';
-const AGENTS_ROUTE_AGENT_TYPES = new Set(['impl-hard', 'impl-standard', 'impl-light', 'codex-subagent']);
-const REVIEW_ROUTE_AGENT_TYPES = new Set(['codex-review']);
 const CODEX_AGENT_SCRIPT = /(?:^|[\\/])codex-agent\.sh$/i;
 const readRouting = readRoutingSync;
 function commandInvokesCodexAgent(command, toolName = 'Bash') {

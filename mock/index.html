@@ -108,6 +108,16 @@ header.top {
 .settings-mergeable-condition input { grid-row: span 2; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); }
 .settings-mergeable-condition small { color: var(--text-2); font-size: 12px; }
 .settings-mergeable-condition label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-accounts-lead { margin: 0 0 10px; color: var(--text-2); font-size: 12px; }
+.settings-accounts { display: grid; gap: 8px; }
+.settings-accounts h4 { margin: 6px 0 0; font-size: 13px; }
+.settings-accounts h4:first-child { margin-top: 0; }
+.settings-account { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.settings-account .account-name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.settings-account .account-detail { grid-column: 1; color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
+.settings-account .account-detail .stopped { color: var(--warn); }
+.settings-account input { grid-column: 2; grid-row: 1 / span 2; width: 18px; height: 18px; accent-color: var(--accent); }
+.settings-account:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .settings-section-order { margin-top: 14px; }
 .settings-section-order h4 { margin: 0 0 4px; font-size: 13px; }
 .section-order-list { margin: 8px 0; padding: 0; list-style: none; display: grid; gap: 6px; }
@@ -594,6 +604,11 @@ textarea { width: 100%; min-height: 56px; resize: vertical; padding: 8px 10px; b
       <ol class="section-order-list" id="settings-section-order" aria-labelledby="settings-section-order-title" aria-describedby="settings-section-order-note"></ol>
       <button type="button" id="settings-section-order-reset">既定に戻す</button>
     </div>
+  </section>
+  <section aria-labelledby="settings-accounts-title">
+    <h3 id="settings-accounts-title">アカウント</h3>
+    <p class="settings-accounts-lead" id="settings-accounts-lead">オフにしたアカウントは、次に起動するサブエージェントとクロスレビューの経路に選びません。Claude と Codex の片方だけが残った経路は、残った側で動かし、「経路の設定」に出しません。bridge の定義で Codex を止めている経路は、Claude をオフにしていても Claude 側で動きます。</p>
+    <div class="settings-accounts" id="settings-accounts" aria-describedby="settings-accounts-lead"></div>
   </section>
   <div class="settings-save-error" id="settings-save-error" role="alert" hidden></div>
   <div class="settings-actions"><div class="settings-resource-links"><a class="link-btn settings-manual-link" href="https://ktysne.info/agent-cockpit/manual/#help-settings" target="_blank" rel="noopener">マニュアル</a><a class="link-btn settings-manual-link" id="diagnostics-open" href="#diagnostics-dialog" aria-haspopup="dialog">診断ログ</a><button type="button" class="link-btn settings-manual-link" id="doctor-open" aria-haspopup="dialog">導入の点検</button><button type="button" class="link-btn settings-manual-link" id="update-check">更新を確認</button><span id="update-check-status" role="status" aria-live="polite"></span></div><button id="settings-close" type="button" autofocus>閉じる</button></div>
@@ -1139,6 +1154,16 @@ const DATA = {
   // codexAgent は claude-codex-bridge の ~/.claude/tools/codex-agent.sh があるか。無ければサブエージェントの段と経路の札を出さない。
   // crossReview は稼働中のセッションか PR を登録したセッションの worktree のどれかに ai-cross-review の tools/cross-review.js があるか。無ければクロスレビューの段を出さない。
   integrations: { codexAgent: true, crossReview: true },
+  // 検出したアカウント。Claude は Claude のホーム、Codex は auth.json か config.toml のある ~/.codex* と CODEX_HOME を並べる。
+  // enabled は agent-cockpit の設定で、オフのアカウントは経路に使わない。detected が false の行は、オフにした後で見つからなくなったホームである。
+  // bridge は claude-codex-bridge の定義(~/.claude/gpt-agents/*.md)がそのホームを使う段と、その段の GPT 側の状態を表す。
+  // state は enabled(使える定義がある)か stopped(その段の定義をすべて止めている。codex_enabled: false か codex_model の未設定)。
+  accounts: [
+    { provider: 'claude', id: 'c:/users/dev/.claude', label: 'Claude Code', path: '~/.claude', enabled: true, detected: true, bridge: [] },
+    { provider: 'codex', id: 'c:/users/dev/.codex', label: '.codex', path: '~/.codex', enabled: true, detected: true, isDefault: true, bridge: [{ route: 'review', state: 'enabled' }] },
+    { provider: 'codex', id: 'c:/users/dev/.codex-old', label: '.codex-old', path: '~/.codex-old', enabled: false, detected: false, bridge: [] },
+    { provider: 'codex', id: 'c:/users/dev/.codex-subagent', label: '.codex-subagent', path: '~/.codex-subagent', enabled: true, detected: true, bridge: [{ route: 'agents', state: 'enabled' }] },
+  ],
   // 導入の点検の要約だけを配信に載せる。項目の全文はダイアログを開いたときに別に取る。
   // staleBefore は、再起動待ちの帯が出たときのファイルの更新を指し、それより前の結果を古いものとして示す。
   doctor: { running: false, generatedAt: '2026-10-21T01:30:00.000Z', error: null,
@@ -1330,6 +1355,80 @@ function captureDisplayPreferences() {
   };
 }
 
+const ROUTE_USE = { agents: 'サブエージェント', review: 'レビュー' };
+function accountDetail(a) {
+  const parts = [esc(a.path)];
+  if (!a.detected) parts.push('見つかりません');
+  for (const use of a.bridge) {
+    parts.push(use.state === 'stopped'
+      ? `<span class="stopped">bridge: ${ROUTE_USE[use.route]}(定義で無効)</span>`
+      : `bridge: ${ROUTE_USE[use.route]}`);
+  }
+  return parts.join(' ・ ');
+}
+function renderAccounts() {
+  const root = document.getElementById('settings-accounts');
+  const active = document.activeElement;
+  const focusedAccount = active?.matches?.('input[data-account]') ? active.dataset.account : null;
+  const group = (provider, title) => {
+    const rows = DATA.accounts.filter(a => a.provider === provider);
+    if (!rows.length) return '';
+    return `<h4>${title}</h4>` + rows.map(a => `<label class="settings-account">
+      <span class="account-name">${esc(a.label)}</span>
+      <input type="checkbox" data-account="${esc(a.id)}" ${a.enabled ? 'checked' : ''} aria-label="${esc(a.label)} を使う">
+      <span class="account-detail">${accountDetail(a)}</span>
+    </label>`).join('');
+  };
+  root.innerHTML = group('claude', 'Claude') + group('codex', 'Codex');
+  if (focusedAccount) [...root.querySelectorAll('input[data-account]')]
+    .find(input => input.dataset.account === focusedAccount)?.focus();
+}
+
+// Claude と段の Codex ホームの両方がオフになっている、段とホームの組を返す。
+function mockRouteConflicts(isEnabled) {
+  if (DATA.accounts.some(candidate => candidate.provider === 'claude' && isEnabled(candidate))) return [];
+  return ['agents', 'review'].flatMap(route => {
+    const used = DATA.accounts.filter(candidate => candidate.provider === 'codex'
+      && candidate.bridge.some(item => item.route === route));
+    const homes = used.length ? used : DATA.accounts.filter(candidate => candidate.provider === 'codex' && candidate.isDefault);
+    return homes.filter(home => !isEnabled(home)).map(home => `${route}:${home.id}`);
+  });
+}
+
+// 拒否するのは、この操作で両方オフの組が増えるときだけ。既に残っている組は、無関係な操作を妨げない。
+function mockAccountWouldDisableLastRoute(account, enabled) {
+  if (enabled) return false;
+  const before = mockRouteConflicts(candidate => candidate.enabled);
+  return mockRouteConflicts(candidate => candidate === account ? enabled : candidate.enabled)
+    .some(conflict => !before.includes(conflict));
+}
+
+// 拒否の文言を出した行。同じ行の切り替えが通ったときだけ文言を消し、ほかの行の成功では残す。
+// 欄をほかのエラーで上書きしたら控えを外す。アカウントの成功で、ほかのエラーを消さないためである。
+let accountErrorId = null;
+document.getElementById('settings-accounts').addEventListener('change', event => {
+  const account = DATA.accounts.find(a => a.id === event.target.dataset.account);
+  if (!account) return;
+  if (mockAccountWouldDisableLastRoute(account, event.target.checked)) {
+    event.target.checked = account.enabled;
+    settingsSaveError.textContent = 'Claude と、同じ経路で使う Codex のアカウントの両方はオフにできません。';
+    settingsSaveError.hidden = false;
+    accountErrorId = account.id;
+    return;
+  }
+  if (accountErrorId === account.id) {
+    accountErrorId = null;
+    settingsSaveError.textContent = '';
+    settingsSaveError.hidden = true;
+  }
+  account.enabled = event.target.checked;
+  // 見つからないホームは、オンに戻した時点で一覧から外す。オフにした記録だけが残っていた行のため。
+  if (account.enabled && !account.detected) DATA.accounts.splice(DATA.accounts.indexOf(account), 1);
+  renderAccounts();
+  renderRouting();
+});
+renderAccounts();
+
 function saveDisplayPreferences(previous) {
   if (save()) return true;
   Object.assign(ui, previous);
@@ -1338,6 +1437,7 @@ function saveDisplayPreferences(previous) {
   if (settingsDialog.open) {
     settingsSaveError.textContent = '表示の設定を保存できませんでした';
     settingsSaveError.hidden = false;
+    accountErrorId = null;
   }
   render();
   return false;
@@ -2323,9 +2423,24 @@ function routeTag(s) {
   return `<span class="route-tag ${stale ? 'stale' : ''}" title="起動時に効いていた経路の設定">経路: ${esc(routeName(routeKey, s.route))}${stale ? ' (変更前)' : ''}</span>`;
 }
 
+// 段の Codex 側が使えるのは、その段の定義が使うホームがどれもオンで、定義をすべて止めてはいないとき。
+// bridge の定義が無い段(ai-cross-review が codex を直接起動する)は、既定ホームで判定する。
+function routeSides(k) {
+  const codex = DATA.accounts.filter(a => a.provider === 'codex');
+  const used = codex.filter(a => a.bridge.some(b => b.route === k));
+  const homes = used.length ? used : codex.filter(a => a.isDefault);
+  return {
+    claude: DATA.accounts.some(a => a.provider === 'claude' && a.enabled),
+    codex: homes.every(a => a.enabled)
+      && !(used.length && used.every(a => a.bridge.find(b => b.route === k).state === 'stopped')),
+  };
+}
+
 function renderRouting() {
   const routing = document.getElementById('routing');
-  const keys = ['agents', 'review'].filter(k => k === 'agents' ? DATA.integrations.codexAgent : DATA.integrations.crossReview);
+  // 3 択は、Claude と Codex の両方を使える段にだけ出す。片方だけの段は、残った側で動かすので選ばせない。
+  const keys = ['agents', 'review'].filter(k => k === 'agents' ? DATA.integrations.codexAgent : DATA.integrations.crossReview)
+    .filter(k => { const sides = routeSides(k); return sides.claude && sides.codex; });
   routing.hidden = keys.length === 0;
   if (routing.hidden) { routing.innerHTML = ''; return; }
   const row = k => `<div class="rrow"><span class="rlabel">${ROUTE[k].label}</span>

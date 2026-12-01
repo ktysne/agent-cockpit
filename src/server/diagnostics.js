@@ -17,6 +17,8 @@ const ALLOWED_DATA = Object.freeze({
   'server.start': ['pid', 'port', 'version', 'commit'],
   'server.source': ['sourceState'],
   'server.stop': ['pid'],
+  'accounts.refresh.failed': ['code'],
+  'accounts.rollback.failed': ['code'],
   'update.checked': ['current', 'latest', 'available', 'checkedAt'],
   'update.failed': ['failure'],
   'request.failed': ['method', 'path', 'status', 'error', 'secret', 'origin'],

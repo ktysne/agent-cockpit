@@ -127,6 +127,16 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 "Yu 
 .settings-mergeable-condition input { grid-row: span 2; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent); }
 .settings-mergeable-condition small { color: var(--text-2); font-size: 12px; }
 .settings-mergeable-condition label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-accounts-lead { margin: 0 0 10px; color: var(--text-2); font-size: 12px; }
+.settings-accounts { display: grid; gap: 8px; }
+.settings-accounts h4 { margin: 6px 0 0; font-size: 13px; }
+.settings-accounts h4:first-child { margin-top: 0; }
+.settings-account { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.settings-account .account-name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.settings-account .account-detail { grid-column: 1; color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
+.settings-account .account-detail .stopped { color: var(--warn); }
+.settings-account input { grid-column: 2; grid-row: 1 / span 2; width: 18px; height: 18px; accent-color: var(--accent); }
+.settings-account:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .settings-section-order { margin-top: 14px; }
 .settings-section-order h4 { margin: 0 0 4px; font-size: 13px; }
 .section-order-list { margin: 8px 0; padding: 0; list-style: none; display: grid; gap: 6px; }
@@ -571,6 +581,11 @@ h3.sub .count { font-weight: normal; }
       <button type="button" id="settings-section-order-reset">既定に戻す</button>
     </div>
   </section>
+  <section aria-labelledby="settings-accounts-title">
+    <h3 id="settings-accounts-title">アカウント</h3>
+    <p class="settings-accounts-lead" id="settings-accounts-lead">オフにしたアカウントは、次に起動するサブエージェントとクロスレビューの経路に選びません。Claude と Codex の片方だけが残った経路は、残った側で動かし、「経路の設定」に出しません。bridge の定義で Codex を止めている経路は、Claude をオフにしていても Claude 側で動きます。</p>
+    <div class="settings-accounts" id="settings-accounts" aria-describedby="settings-accounts-lead"></div>
+  </section>
   <div class="settings-save-error" id="settings-save-error" role="alert" hidden></div>
   <div class="settings-actions"><div class="settings-resource-links"><a class="link-btn settings-manual-link" href="https://ktysne.info/agent-cockpit/manual/#help-settings" target="_blank" rel="noopener">マニュアル</a><a class="link-btn settings-manual-link" id="diagnostics-open" href="#diagnostics-dialog" aria-haspopup="dialog">診断ログ</a><button type="button" class="link-btn settings-manual-link" id="doctor-open" aria-haspopup="dialog">導入の点検</button><button type="button" class="link-btn settings-manual-link" id="update-check">更新を確認</button><span id="update-check-status" role="status" aria-live="polite"></span></div><button id="settings-close" type="button" autofocus>閉じる</button></div>
 </dialog>
@@ -777,7 +792,9 @@ const pullRequestConflictConfirmations = new Set();
 const pullRequestConflictMessages = new Map();
 const pullRequestConflictInFlight = new Set();
 let routing = { agents: 'default', review: 'default' };
+let routingAvailability = {};
 const routingInFlight = new Set();
+const accountInFlight = new Set();
 let codexAgentAvailable = false;
 let crossReviewAvailable = false;
 
@@ -1364,6 +1381,120 @@ function routeName(key, value) {
   return ROUTE[key].opts.find((option) => option.v === value)?.t || ROUTE[key].opts[0].t;
 }
 
+const ROUTE_USE = { agents: 'サブエージェント', review: 'レビュー' };
+function accountDetail(account) {
+  const parts = [esc(account.path)];
+  if (!account.detected) parts.push('見つかりません');
+  for (const use of account.bridge) {
+    parts.push(use.state === 'stopped'
+      ? `<span class="stopped">bridge: ${ROUTE_USE[use.route]}(定義で無効)</span>`
+      : `bridge: ${ROUTE_USE[use.route]}`);
+  }
+  return parts.join(' ・ ');
+}
+
+function renderAccounts(accounts = []) {
+  const root = document.getElementById('settings-accounts');
+  const signature = JSON.stringify(accounts);
+  if (root.dataset.accounts !== signature) {
+    const active = document.activeElement;
+    const focusedKey = active?.matches?.('input[data-provider][data-account]')
+      ? `${active.dataset.provider}:${active.dataset.account}` : null;
+    const group = (provider, title) => {
+      const rows = accounts.filter(account => account.provider === provider);
+      if (!rows.length) return '';
+      return `<h4>${title}</h4>` + rows.map(account => `<label class="settings-account">
+        <span class="account-name">${esc(account.label)}</span>
+        <input type="checkbox" data-provider="${esc(account.provider)}" data-account="${esc(account.id)}" ${account.enabled ? 'checked' : ''} aria-label="${esc(account.label)} を使う">
+        <span class="account-detail">${accountDetail(account)}</span>
+      </label>`).join('');
+    };
+    root.innerHTML = group('claude', 'Claude') + group('codex', 'Codex');
+    root.dataset.accounts = signature;
+    if (focusedKey) {
+      [...root.querySelectorAll('input[data-provider][data-account]')]
+        .find(input => `${input.dataset.provider}:${input.dataset.account}` === focusedKey)?.focus();
+    }
+  }
+  for (const input of root.querySelectorAll('input[data-provider][data-account]')) {
+    input.disabled = accountInFlight.has(`${input.dataset.provider}:${input.dataset.account}`);
+  }
+}
+
+let accountWriteError = '';
+let accountWriteErrorKey = '';
+function showAccountWriteError(key, message) {
+  accountWriteError = message;
+  accountWriteErrorKey = key;
+  showWriteError(message);
+}
+
+// 同じ行の保存が通ったら、その行の操作で出したエラーを消す。ほかの行の成功では消さず、チェックが戻った理由を読めるようにする。
+function clearAccountWriteError(key) {
+  if (accountWriteErrorKey !== key || writeErrorMessage !== accountWriteError) return;
+  accountWriteError = '';
+  accountWriteErrorKey = '';
+  writeErrorUntil = 0;
+  settingsSaveError.textContent = '';
+  settingsSaveError.hidden = true;
+  updateConnectionNote();
+}
+
+// 保存の後にフォーカスを戻す行。保存が重なったときは、最後にフォーカスがあった行だけを戻す。
+let accountFocusKey = null;
+
+// 保存中に disabled にした入力はフォーカスを失う。利用者が別の要素へ移っていなければ、保存の後に同じ行へ戻す。
+function restoreAccountFocus(key) {
+  const active = document.activeElement;
+  if (active && active !== document.body && active !== settingsDialog) return;
+  [...document.getElementById('settings-accounts').querySelectorAll('input[data-provider][data-account]')]
+    .find(input => `${input.dataset.provider}:${input.dataset.account}` === key)?.focus();
+}
+
+async function updateAccount(event) {
+  const input = event.target;
+  if (!input.matches('input[data-provider][data-account]') || !lastState) return;
+  const key = `${input.dataset.provider}:${input.dataset.account}`;
+  const account = lastState.accounts?.find(item => `${item.provider}:${item.id}` === key);
+  if (!account || accountInFlight.has(key)) return;
+  const previous = account.enabled;
+  if (document.activeElement === input) accountFocusKey = key;
+  accountInFlight.add(key);
+  input.disabled = true;
+  try {
+    const response = await postUiAction('/api/accounts', {
+      provider: account.provider,
+      id: account.id,
+      enabled: input.checked,
+    });
+    if (!response.ok) {
+      const failure = await response.json().catch(() => ({}));
+      if (response.status === 409 && failure.error === 'last-route') throw new Error('last-route');
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const updated = await response.json();
+    lastState.accounts = updated.accounts;
+    lastState.routing = updated.routing;
+    lastState.routingAvailability = updated.routingAvailability;
+    render(lastState);
+    clearAccountWriteError(key);
+  } catch (error) {
+    input.checked = previous;
+    showAccountWriteError(key, error.message === 'last-route'
+      ? 'Claude と、同じ経路で使う Codex のアカウントの両方はオフにできません。'
+      : 'アカウントの設定を保存できませんでした。');
+  } finally {
+    accountInFlight.delete(key);
+    renderAccounts(lastState?.accounts);
+    if (accountFocusKey === key) {
+      accountFocusKey = null;
+      restoreAccountFocus(key);
+    }
+  }
+}
+
+document.getElementById('settings-accounts').addEventListener('change', updateAccount);
+
 const ROUTING_PAIR_GAP_PX = 12;
 function layoutRouting() {
   const group = document.querySelector('#routing .rgroup');
@@ -1374,18 +1505,19 @@ function layoutRouting() {
   group.classList.toggle('side-by-side', widths.length > 2 && needed <= group.clientWidth);
 }
 
-function renderRouting(settings = {}, integrations = {}) {
+function renderRouting(settings = {}, integrations = {}, availableSides = routingAvailability) {
   routing = {
     agents: ROUTE_VALUES.has(settings.agents) ? settings.agents : 'default',
     review: ROUTE_VALUES.has(settings.review) ? settings.review : 'default',
   };
+  routingAvailability = availableSides || {};
   codexAgentAvailable = integrations.codexAgent === true;
   crossReviewAvailable = integrations.crossReview === true;
   const root = document.getElementById('routing');
   const keys = [
     ...(codexAgentAvailable ? ['agents'] : []),
     ...(crossReviewAvailable ? ['review'] : []),
-  ];
+  ].filter(key => routingAvailability[key] === true);
   root.hidden = keys.length === 0;
   if (root.hidden) {
     root.innerHTML = '';
@@ -1413,11 +1545,11 @@ async function updateRouting(button) {
   if (routingInFlight.has(key)) return;
   routingInFlight.add(key);
   try {
-    renderRouting(routing, { codexAgent: codexAgentAvailable, crossReview: crossReviewAvailable });
+    renderRouting(routing, { codexAgent: codexAgentAvailable, crossReview: crossReviewAvailable }, routingAvailability);
     const response = await postUiAction('/api/routing', { key, value });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const updated = await response.json();
-    renderRouting(updated, { codexAgent: codexAgentAvailable, crossReview: crossReviewAvailable });
+    renderRouting(updated, { codexAgent: codexAgentAvailable, crossReview: crossReviewAvailable }, routingAvailability);
     if (lastState) {
       lastState.routing = updated;
       render(lastState);
@@ -1427,7 +1559,7 @@ async function updateRouting(button) {
     showWriteError('経路の設定を保存できませんでした。');
   } finally {
     routingInFlight.delete(key);
-    renderRouting(routing, { codexAgent: codexAgentAvailable, crossReview: crossReviewAvailable });
+    renderRouting(routing, { codexAgent: codexAgentAvailable, crossReview: crossReviewAvailable }, routingAvailability);
   }
 }
 
@@ -4467,7 +4599,8 @@ function render(state) {
   deferredRenderPending = false;
   // 帯は混在を見分けるためのもので、Claude だけなら情報が無い。
   const showOriginBands = hasCodexOrigin(state);
-  renderRouting(state.routing, state.integrations);
+  renderRouting(state.routing, state.integrations, state.routingAvailability);
+  renderAccounts(state.accounts);
   const allSessions = Array.isArray(state.sessions) ? state.sessions : [];
   const sessions = allSessions.filter((session) => (session.hidden !== true || isIdleHiddenSession(session)));
   const idleSessions = idleHiddenSessions(sessions);

@@ -1,0 +1,5 @@
+{
+  "description": "引用符付きの codex_enabled true を有効として読み取る。",
+  "definition": "---\nname: contract-case\ndescription: 契約ケース\ncodex_home: ~/.codex-subagent\ncodex_enabled: \"true\"\ncodex_model: model-contract\ncodex_reasoning_effort: low\ncodex_sandbox: workspace-write\n---\n\n定義本文。\n",
+  "expected": { "status": "ok", "reason": null, "codex_home": "~/.codex-subagent", "home_relative": ".codex-subagent" }
+}
