@@ -589,6 +589,43 @@ test('無効なホームへ定義が移った直後でも、そのホームを�
   assert.equal(routing.agents, 'codex');
 });
 
+test('アカウントの保存に失敗した操作の後も、実効値は読み直した定義に追従する', async t => {
+  const failing = failingRenameFileSystem();
+  let definitionPath;
+  const server = await configuredServer(t, {
+    prepare: async ({ homeDir, userHome, codexHome }) => {
+      const spare = path.join(userHome, '.codex-spare');
+      for (const home of [codexHome, spare]) {
+        await fs.mkdir(home, { recursive: true });
+        await fs.writeFile(path.join(home, 'auth.json'), '{}');
+      }
+      definitionPath = path.join(userHome, '.claude', 'gpt-agents', 'impl-hard.md');
+      await fs.mkdir(path.dirname(definitionPath), { recursive: true });
+      await fs.writeFile(definitionPath, '---\ncodex_home: ~/.codex\ncodex_model: model\n---\n');
+      await fs.mkdir(homeDir, { recursive: true });
+      await fs.writeFile(path.join(homeDir, 'accounts.json'), JSON.stringify({
+        disabled: { claude: [], codex: [normalizeHomePath(spare)] },
+      }));
+    },
+    serverOptions: {
+      accountRefreshIntervalMs: 60_000,
+      storageOptions: { fileSystem: failing.fileSystem, persistenceRetryDelaysMs: [15] },
+    },
+  });
+  const before = JSON.parse(await fs.readFile(path.join(server.homeDir, 'accounts.json'), 'utf8'));
+  await fs.writeFile(definitionPath, '---\ncodex_home: ~/.codex-spare\ncodex_model: model\n---\n');
+  failing.failNext('accounts.json');
+  const response = await postJson(server, '/api/accounts', {
+    provider: 'codex', id: normalizeHomePath(server.codexHome), enabled: false,
+  });
+  assert.equal(response.status, 500);
+  // 読み直した定義は無効なホームを使うので、保存に失敗した操作の後も段は Claude になる。
+  const routing = JSON.parse(await fs.readFile(path.join(server.homeDir, 'routing.json'), 'utf8'));
+  assert.equal(routing.agents, 'claude');
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(server.homeDir, 'accounts.json'), 'utf8')), before);
+});
+
 test('両側オフの段が残っていても、その段が使わない Codex ホームはオフにできる', async t => {
   let spareId;
   const server = await configuredServer(t, {
