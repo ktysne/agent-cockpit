@@ -3,10 +3,12 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const tls = require('node:tls');
 const { temporaryDirectory } = require('./support/temp');
 const {
   checkReferences,
   cmdUpload,
+  ftpsSecureOptions,
   loadConfig,
   main,
   parseArgs,
@@ -665,4 +667,35 @@ test('parseArgs は upload の dry-run と config を読み、未知のコマン
     process.exitCode = previousExitCode;
   }
   assert.ok(output.some(line => line.includes('node tools/site-deploy.js upload')));
+});
+
+const FTPS_INTERMEDIATE_CA = path.join(__dirname, '../tools/certs/globalsign-gcc-r46-dv-tls-ca-2025.pem');
+
+test('FTPS は Node の既定の CA をすべて残したうえで、同梱の中間 CA を信頼する', () => {
+  for (const config of [{ secure: true }, { secure: true, secureOptions: { minVersion: 'TLSv1.2' } }]) {
+    const options = ftpsSecureOptions(config);
+    for (const certificate of tls.getCACertificates('default')) assert.ok(options.ca.includes(certificate));
+    assert.ok(options.ca.includes(fs.readFileSync(FTPS_INTERMEDIATE_CA, 'utf8')));
+    assert.equal(options.minVersion, config.secureOptions?.minVersion);
+  }
+});
+
+test('FTPS を使わない接続には CA を渡さない', () => {
+  assert.equal(ftpsSecureOptions({ secure: false }), undefined);
+});
+
+test('設定が ca を指定しているときは、その指定だけで検証する', () => {
+  const secureOptions = { ca: ['configured'], minVersion: 'TLSv1.2' };
+  assert.deepEqual(ftpsSecureOptions({ secure: true, secureOptions }), secureOptions);
+});
+
+test('同梱の中間 CA は、Node が信頼する GlobalSign Root R46 が署名した CA の証明書である', () => {
+  const intermediate = new crypto.X509Certificate(fs.readFileSync(FTPS_INTERMEDIATE_CA));
+  const root = tls.rootCertificates.map(pem => new crypto.X509Certificate(pem))
+    .find(certificate => certificate.subject.includes('CN=GlobalSign Root R46'));
+  assert.ok(root);
+  assert.equal(intermediate.ca, true);
+  assert.match(intermediate.subject, /CN=GlobalSign GCC R46 DV TLS CA 2025/);
+  assert.ok(intermediate.checkIssued(root));
+  assert.ok(intermediate.verify(root.publicKey));
 });

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const os = require('node:os');
 const path = require('node:path');
+const tls = require('node:tls');
 const { Writable } = require('node:stream');
 const { isReleaseTag, latestReleaseTag } = require('./release');
 
@@ -18,6 +19,9 @@ const UPLOAD_MANIFEST_ALGORITHM = 'sha256';
 const MAX_UPLOAD_MANIFEST_BYTES = 1024 * 1024;
 const VALUE_OPTIONS = new Map([['--config', 'config'], ['--version', 'version']]);
 const FTP_PREFIX = 'AGENT_COCKPIT_FTP_';
+// 配信先の FTPS サーバーは中間 CA を送らず、Node は AIA から取りに行かないため、検証用に同梱する。
+// サーバーの証明書の発行元が変わるか、サーバーが中間 CA を送るようになれば不要になる。
+const FTPS_INTERMEDIATE_CA_PATH = path.join(__dirname, 'certs', 'globalsign-gcc-r46-dv-tls-ca-2025.pem');
 const UPLOAD_ATTEMPTS_PER_ITEM = 4;
 const UPLOAD_RECONNECT_DELAY_MS = 3000;
 const FTP_CONNECTION_LOST_CODES = new Set(['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ECONNABORTED', 'ECONNREFUSED']);
@@ -321,6 +325,15 @@ async function restorePreviousName(client, item) {
   console.warn('警告: ' + item.label + ' を退避名 ' + previousName + ' から公開名へ戻しました');
 }
 
+// ca を指定すると Node の既定の CA が置き換わるので、既定の CA に同梱の中間 CA を足して渡す。
+// 設定が ca を指定していれば、その指定をそのまま使う。
+function ftpsSecureOptions(config) {
+  const configured = config.secureOptions && typeof config.secureOptions === 'object' ? config.secureOptions : undefined;
+  if (!config.secure || configured?.ca) return configured;
+  const ca = [...tls.getCACertificates('default'), fs.readFileSync(FTPS_INTERMEDIATE_CA_PATH, 'utf8')];
+  return { ...configured, ca };
+}
+
 async function uploadSite(items, config, dependencies = {}) {
   const remoteRoot = remoteRootOf(config);
   const createClient = dependencies.createClient
@@ -333,7 +346,8 @@ async function uploadSite(items, config, dependencies = {}) {
     password: config.password,
     secure: config.secure,
   };
-  if (config.secureOptions) accessOptions.secureOptions = config.secureOptions;
+  const secureOptions = ftpsSecureOptions(config);
+  if (secureOptions) accessOptions.secureOptions = secureOptions;
 
   const uploadItems = items.map(item => ({
     ...item,
@@ -590,6 +604,7 @@ module.exports = {
   checkReferences,
   cmdUpload,
   formatSize,
+  ftpsSecureOptions,
   isFtpConnectionLost,
   listCurrentDirectory,
   loadConfig,

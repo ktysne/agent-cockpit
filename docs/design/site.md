@@ -71,6 +71,13 @@ Claude Code のメインは Opus 5.5(`claude-opus-5-5`)、Codex のメインは 
 開発用の依存は配信する人だけが入れるので、利用者が `npm install` をしなくてよい方針は変わらない。
 配信には Node.js 22.15.0 以上が要る。npm のスクリプトが、OS の証明書を使う `--use-system-ca` を付けて起動するためである。
 
+配信先の FTPS サーバーは、自分の証明書だけを送り、中間 CA の証明書を送らない。
+Node は中間 CA を自分では取得しないので、`tools/site-deploy.js` は同梱の [`tools/certs/globalsign-gcc-r46-dv-tls-ca-2025.pem`](../../tools/certs/globalsign-gcc-r46-dv-tls-ca-2025.pem) を、Node の既定の CA に足して検証する。
+設定の `secureOptions.ca` を指定したときは、その指定だけで検証する。
+サーバーの証明書の発行元が変わると、`unable to verify the first certificate` で接続に失敗する。
+そのときは、サーバーの証明書が指す発行元の証明書に差し替える。
+`test/site-deploy.test.js` が確かめるルートと発行元の名前も合わせて直す。
+
 リポジトリを公開するまでは配信しない。
 ページの導入の依頼文、GitHub と README へのリンクは、非公開のリポジトリでは開けないためである。
 初めての配信は、リポジトリを公開した後に行う。
