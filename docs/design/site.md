@@ -76,6 +76,7 @@ Node は中間 CA を自分では取得しないので、`tools/site-deploy.js` 
 設定の `secureOptions.ca` を指定したときは、その指定だけで検証する。
 サーバーの証明書の発行元が変わると、`unable to verify the first certificate` で接続に失敗する。
 そのときは、サーバーの証明書が指す発行元の証明書に差し替える。
+`test/site-deploy.test.js` が確かめるルートと発行元の名前も合わせて直す。
 
 リポジトリを公開するまでは配信しない。
 ページの導入の依頼文、GitHub と README へのリンクは、非公開のリポジトリでは開けないためである。

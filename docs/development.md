@@ -89,6 +89,7 @@ CSS は `<style>` 内の `/* cockpit:include diagnostics.css */`、HTML は `<!-
 npm test
 ```
 
+- Node.js 22.15.0 以上が必要です。配信スクリプトのテストが、この版で加わった `tls.getCACertificates` を使います。
 - テストは `AGENT_COCKPIT_HOME` を一時ディレクトリに設定します。サーバーの単体テストはポート `0` で起動します。
 - `ensure-server.js` のテストは空きポートを `AGENT_COCKPIT_PORT` に設定し、ポート `47821` を使いません。
 - 開発機の `~/.agent-cockpit` と通常のポートには接続しません。
